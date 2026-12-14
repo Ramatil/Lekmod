@@ -1229,6 +1229,11 @@ void CvTeam::DoDeclareWar(TeamTypes eTeam, bool bDefensivePact, bool bMinorAllyP
 		return;
 	}
 
+#ifdef LAI_LOG_SCORECARD
+	// LAI: one row per declaration, including allies and city-states dragged in (Flag says why)
+	GC.getGame().LaiLogScorecardEvent("WAR_DECLARED", getLeaderID(), GET_TEAM(eTeam).getLeaderID(), "", bDefensivePact ? "DEFENSIVE_PACT" : (bMinorAllyPact ? "MINOR_ALLY" : "DIRECT"), 0, 0);
+#endif
+
 	CvAssertMsg(eTeam != GetID(), "eTeam is not expected to be equal with GetID()");
 	if (!isBarbarian())
 	{
@@ -1762,6 +1767,10 @@ void CvTeam::DoMakePeace(TeamTypes eTeam, bool bBumpUnits, bool bSuppressNotific
 	{
 		setAtWar(eTeam, false);
 		GET_TEAM(eTeam).setAtWar(GetID(), false);
+
+#ifdef LAI_LOG_SCORECARD
+		GC.getGame().LaiLogScorecardEvent("PEACE_MADE", getLeaderID(), GET_TEAM(eTeam).getLeaderID(), "", "", 0, 0);
+#endif
 
 #ifdef LEKMOD_CITY_STATE_PEACE_LOCK_FROM_DECLARATION
 		SetCityStatePeaceLockFromOurDeclaration(eTeam, false);

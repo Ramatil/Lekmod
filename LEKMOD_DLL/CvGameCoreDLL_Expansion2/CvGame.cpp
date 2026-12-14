@@ -8460,6 +8460,11 @@ void CvGame::doTurn()
 	GC.GetEngineUserInterface()->setHasMovedUnit(false);
 #endif
 
+#ifdef LAI_LOG_SCORECARD
+	// LAI: snapshot of every major civ at the end of this game turn (before the turn counter moves on)
+	LaiLogScorecardTurn();
+#endif
+
 	if (getAIAutoPlay() > 0)
 	{
 		changeAIAutoPlay(-1);
@@ -12555,6 +12560,122 @@ void CvGame::LogGameState(bool bLogHeaders)
 		pLog->Msg(strOutput);
 	}
 }
+
+#ifdef LAI_LOG_SCORECARD
+//	------------------------------------------------------------------------------------------------
+// LAI: stable, language-independent name for a player in the scorecard logs (CIVILIZATION_x, MINOR_CIV_x)
+static const char* LaiScorecardCivName(PlayerTypes ePlayer)
+{
+	if(ePlayer < 0 || ePlayer >= MAX_PLAYERS)
+	{
+		return "NONE";
+	}
+
+	CvPlayer& kPlayer = GET_PLAYER(ePlayer);
+	if(kPlayer.isMinorCiv())
+	{
+		MinorCivTypes eMinor = kPlayer.GetMinorCivAI()->GetMinorCivType();
+		CvMinorCivInfo* pkMinorInfo = (eMinor != NO_MINORCIV) ? GC.getMinorCivInfo(eMinor) : NULL;
+		return pkMinorInfo ? pkMinorInfo->GetType() : "MINOR_CIV";
+	}
+
+	CivilizationTypes eCiv = kPlayer.getCivilizationType();
+	CvCivilizationInfo* pkCivInfo = (eCiv != NO_CIVILIZATION) ? GC.getCivilizationInfo(eCiv) : NULL;
+	return pkCivInfo ? pkCivInfo->GetType() : "UNKNOWN";
+}
+
+//	------------------------------------------------------------------------------------------------
+// LAI: one row per major civ that was ever alive, written at the end of each game turn.
+// Logging only: reads game state, changes nothing, uses no random numbers.
+void CvGame::LaiLogScorecardTurn()
+{
+	if(!(GC.getLogging() && GC.getAILogging()))
+	{
+		return;
+	}
+
+	FILogFile* pLog = LOGFILEMGR.GetLog("LAI_ScorecardTurns.csv", FILogFile::kDontTimeStamp);
+	if(pLog == NULL)
+	{
+		return;
+	}
+
+	static bool s_bLaiTurnsHeaderWritten = false;
+	if(!s_bLaiTurnsHeaderWritten)
+	{
+		pLog->Msg("Turn,Player,Civ,Alive,Cities,Population,Techs,Policies,WorldWonders,Units,MilitaryUnits,Gold,Score,KilledUnits,LostUnits,AtWarWithMajors");
+		s_bLaiTurnsHeaderWritten = true;
+	}
+
+	const int iTurn = getGameTurn();
+	for(int iPlayer = 0; iPlayer < MAX_MAJOR_CIVS; iPlayer++)
+	{
+		CvPlayer& kPlayer = GET_PLAYER((PlayerTypes)iPlayer);
+		if(!kPlayer.isEverAlive())
+		{
+			continue;
+		}
+
+		int iAtWarWithMajors = 0;
+		for(int iOther = 0; iOther < MAX_MAJOR_CIVS; iOther++)
+		{
+			CvPlayer& kOther = GET_PLAYER((PlayerTypes)iOther);
+			if(iOther != iPlayer && kOther.isAlive() && GET_TEAM(kPlayer.getTeam()).isAtWar(kOther.getTeam()))
+			{
+				iAtWarWithMajors++;
+			}
+		}
+
+#ifdef ENHANCED_GRAPHS
+		const int iKilledUnits = kPlayer.GetNumKilledUnits();
+		const int iLostUnits = kPlayer.GetNumLostUnits();
+#else
+		const int iKilledUnits = -1;
+		const int iLostUnits = -1;
+#endif
+
+		CvString strLine;
+		strLine.Format("%d,%d,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
+			iTurn, iPlayer, LaiScorecardCivName((PlayerTypes)iPlayer), kPlayer.isAlive() ? 1 : 0,
+			kPlayer.getNumCities(), kPlayer.getTotalPopulation(),
+			GET_TEAM(kPlayer.getTeam()).GetTeamTechs()->GetNumTechsKnown(),
+			kPlayer.GetPlayerPolicies()->GetNumPoliciesOwned(), kPlayer.GetNumWonders(),
+			kPlayer.getNumUnits(), kPlayer.getNumMilitaryUnits(), kPlayer.GetTreasury()->GetGold(),
+			kPlayer.GetScore(), iKilledUnits, iLostUnits, iAtWarWithMajors);
+		pLog->Msg(strLine);
+	}
+}
+
+//	------------------------------------------------------------------------------------------------
+// LAI: one row per scorecard event (unit died or captured, city changed hands or was razed, war, peace, wonder).
+// Logging only: reads game state, changes nothing, uses no random numbers.
+void CvGame::LaiLogScorecardEvent(const char* szEvent, PlayerTypes ePlayer, PlayerTypes eOther, const char* szSubject, const char* szFlag, int iValue1, int iValue2)
+{
+	if(!(GC.getLogging() && GC.getAILogging()))
+	{
+		return;
+	}
+
+	FILogFile* pLog = LOGFILEMGR.GetLog("LAI_ScorecardEvents.csv", FILogFile::kDontTimeStamp);
+	if(pLog == NULL)
+	{
+		return;
+	}
+
+	static bool s_bLaiEventsHeaderWritten = false;
+	if(!s_bLaiEventsHeaderWritten)
+	{
+		pLog->Msg("Turn,Event,Player,Civ,Other,OtherCiv,Subject,Flag,Value1,Value2");
+		s_bLaiEventsHeaderWritten = true;
+	}
+
+	CvString strLine;
+	strLine.Format("%d,%s,%d,%s,%d,%s,%s,%s,%d,%d",
+		getGameTurn(), szEvent, (int)ePlayer, LaiScorecardCivName(ePlayer), (int)eOther, LaiScorecardCivName(eOther),
+		(szSubject != NULL) ? szSubject : "", (szFlag != NULL) ? szFlag : "", iValue1, iValue2);
+	pLog->Msg(strLine);
+}
+#endif
 
 //	------------------------------------------------------------------------------------------------
 void CvGame::unitIsMoving()

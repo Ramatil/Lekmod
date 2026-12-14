@@ -3854,6 +3854,13 @@ void CvCityBuildings::SetNumRealBuildingTimed(BuildingTypes eIndex, int iNewValu
 		{
 			if(bFirst)
 			{
+#ifdef LAI_LOG_SCORECARD
+				// LAI: a wonder built for the first time (bFirst); wonders that change hands with a city are not logged here
+				if(GC.getGame().isFinalInitialized() && (isWorldWonderClass(kBuildingClassInfo) || isTeamWonderClass(kBuildingClassInfo) || isNationalWonderClass(kBuildingClassInfo)))
+				{
+					GC.getGame().LaiLogScorecardEvent("WONDER_BUILT", m_pCity->getOwner(), NO_PLAYER, buildingEntry->GetType(), isWorldWonderClass(kBuildingClassInfo) ? "WORLD" : (isTeamWonderClass(kBuildingClassInfo) ? "TEAM" : "NATIONAL"), 0, 0);
+				}
+#endif
 				if(GC.getGame().isFinalInitialized()/* && !(gDLL->GetWorldBuilderMode() )*/)
 				{
 					// World Wonder Notification

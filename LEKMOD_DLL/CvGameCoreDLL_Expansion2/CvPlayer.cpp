@@ -2319,6 +2319,20 @@ void CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool bP
 	if(pOldCity == NULL)
 		return;
 
+#ifdef LAI_LOG_SCORECARD
+	{
+		// LAI: GIFT covers deals, liberation (new owner == original owner in Value2) and gifted cities; OTHER is a public-opinion revolt
+		const char* szLaiHow = bConquest ? "CONQUEST" : (bGift ? "GIFT" : "OTHER");
+#if defined(LEKMOD_MERCHANT_BUYOUT_NOT_NOANNEXING)
+		if(bPurchased)
+		{
+			szLaiHow = "PURCHASED";
+		}
+#endif
+		GC.getGame().LaiLogScorecardEvent("CITY_ACQUIRED", GetID(), pOldCity->getOwner(), pOldCity->getNameKey(), szLaiHow, pOldCity->getPopulation(), (int)pOldCity->getOriginalOwner());
+	}
+#endif
+
 	IDInfo* pUnitNode;
 	CvCity* pNewCity;
 	CvUnit* pLoopUnit;
@@ -6828,6 +6842,10 @@ void CvPlayer::raze(CvCity* pCity)
 		return;
 	}
 
+#ifdef LAI_LOG_SCORECARD
+	GC.getGame().LaiLogScorecardEvent("CITY_RAZE_STARTED", GetID(), pCity->getOriginalOwner(), pCity->getNameKey(), "", pCity->getPopulation(), 0);
+#endif
+
 	CvAssert(pCity->getOwner() == GetID());
 
 	if(GetID() == GC.getGame().getActivePlayer())
@@ -6911,6 +6929,11 @@ void CvPlayer::unraze(CvCity* pCity)
 void CvPlayer::disband(CvCity* pCity)
 {
 	CvPlot* pPlot = pCity->plot();
+
+#ifdef LAI_LOG_SCORECARD
+	// LAI: the city is removed from the map (razing finished, or disbanded)
+	GC.getGame().LaiLogScorecardEvent("CITY_DESTROYED", GetID(), pCity->getOriginalOwner(), pCity->getNameKey(), "", pCity->getPopulation(), 0);
+#endif
 
 	if(getNumCities() == 1)
 	{
@@ -21000,6 +21023,14 @@ void CvPlayer::setAlive(bool bNewValue, bool bNotify)
 	if(isAlive() != bNewValue)
 	{
 		m_bAlive = bNewValue;
+
+#ifdef LAI_LOG_SCORECARD
+		// LAI: a civ was eliminated or came back (liberated); skipped while the game is being set up
+		if(GC.getGame().isFinalInitialized())
+		{
+			GC.getGame().LaiLogScorecardEvent(bNewValue ? "CIV_REVIVED" : "CIV_DIED", GetID(), NO_PLAYER, "", "", 0, 0);
+		}
+#endif
 
 		GET_TEAM(getTeam()).changeAliveCount((isAlive()) ? 1 : -1);
 

@@ -1534,6 +1534,12 @@ Diversify Spain and Australia's NW Discovery bonus
 
 // From CP DLL
 #define MOD_RESOURCES_PRODUCTION_COST_MODIFIERS
+
+/////////////////////
+// Lekmod AI project (LAI_) switches. Each can be turned off on its own.
+
+// Logging only: LAI_ScorecardTurns.csv (per-civ snapshot each turn) and LAI_ScorecardEvents.csv (unit deaths, city transfers, wars, wonders) for test scorecards
+#define LAI_LOG_SCORECARD
 #endif
 
 // From VMC DLL

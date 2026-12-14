@@ -1641,6 +1641,15 @@ void CvUnit::kill(bool bDelay, PlayerTypes ePlayer /*= NO_PLAYER*/)
 	}
 #endif
 
+#ifdef LAI_LOG_SCORECARD
+	// LAI: log a unit death once, on the first kill() call: a delayed death calls kill() again later without the killer.
+	// Units removed without a killer and without full damage (upgraded, consumed, disbanded) are not deaths and are skipped.
+	if(!isDelayedDeath() && (ePlayer != NO_PLAYER || getCapturingPlayer() != NO_PLAYER || getDamage() >= GetMaxHitPoints()))
+	{
+		GC.getGame().LaiLogScorecardEvent("UNIT_DIED", getOwner(), ePlayer, getUnitInfo().GetType(), (getUnitCombatType() != NO_UNITCOMBAT) ? "COMBAT" : "CIVILIAN", getDamage(), (int)getCapturingPlayer());
+	}
+#endif
+
 	auto_ptr<ICvUnit1> pDllThisUnit = GC.WrapUnitPointer(this);
 
 	if(IsSelected() && !bDelay)
@@ -1860,6 +1869,14 @@ void CvUnit::kill(bool bDelay, PlayerTypes ePlayer /*= NO_PLAYER*/)
 
 	CvUnitCaptureDefinition kCaptureDef;
 	getCaptureDefinition(&kCaptureDef);
+
+#ifdef LAI_LOG_SCORECARD
+	// LAI: the unit is about to be recreated for its captor (a civilian that surrendered to an attack gets its captor only after its first kill() call)
+	if(kCaptureDef.eCapturingPlayer != NO_PLAYER && kCaptureDef.eCaptureUnitType != NO_UNIT)
+	{
+		GC.getGame().LaiLogScorecardEvent("UNIT_CAPTURED", kCaptureDef.eOldPlayer, kCaptureDef.eCapturingPlayer, getUnitInfo().GetType(), (getUnitCombatType() != NO_UNITCOMBAT) ? "COMBAT" : "CIVILIAN", 0, 0);
+	}
+#endif
 
 	setXY(INVALID_PLOT_COORD, INVALID_PLOT_COORD, true);
 	if(pPlot)

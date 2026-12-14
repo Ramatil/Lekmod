@@ -615,6 +615,10 @@ public:
 #endif
 
 	void LogGameState(bool bLogHeaders = false);
+#ifdef LAI_LOG_SCORECARD
+	void LaiLogScorecardTurn();
+	void LaiLogScorecardEvent(const char* szEvent, PlayerTypes ePlayer, PlayerTypes eOther, const char* szSubject, const char* szFlag, int iValue1, int iValue2);
+#endif
 	void unitIsMoving();
 
 	void BuildProdModHelpText(CvString* toolTipSink, const char* strTextKey, int iMod, const char* strExtraKey = "") const;
