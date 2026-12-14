@@ -2631,7 +2631,16 @@ int CvPlayerCulture::GetInfluencePerTurn(PlayerTypes ePlayer) const
 			iRtnValue += iInfluenceToAdd;
 		}
 #else
+#ifdef LAI_FIX_INFLUENCE_NO_CAPITAL
+		// LAI: a civ without a capital (e.g. settler not yet settled, but it has met someone) crashed here at turn end
+		CvCity* pLaiCapital = m_pPlayer->getCapitalCity();
+		if (pLaiCapital != NULL)
+		{
+			iModifier = pLaiCapital->GetCityCulture()->GetTourismMultiplier(kOtherPlayer.GetID(), false, false, false, false, false);
+		}
+#else
 		iModifier = m_pPlayer->getCapitalCity()->GetCityCulture()->GetTourismMultiplier(kOtherPlayer.GetID(), false, false, false, false, false);
+#endif
 		if (bPlayerHasInternet && bTargetHasGreatFirewall)
 		{
 			iRtnValue = (m_pPlayer->getYieldTimes100(YIELD_TOURISM, false) - m_pPlayer->getYieldFromCitiesTimes100(YIELD_TOURISM, false)) / 100;

@@ -1540,6 +1540,9 @@ Diversify Spain and Australia's NW Discovery bonus
 
 // Logging only: LAI_ScorecardTurns.csv (per-civ snapshot each turn) and LAI_ScorecardEvents.csv (unit deaths, city transfers, wars, wonders) for test scorecards
 #define LAI_LOG_SCORECARD
+
+// Crash fix (all players): tourism influence at turn end read the capital of a civ that has none yet (stock v35.4 crash)
+#define LAI_FIX_INFLUENCE_NO_CAPITAL
 #endif
 
 // From VMC DLL
