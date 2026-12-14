@@ -1534,6 +1534,12 @@ Diversify Spain and Australia's NW Discovery bonus
 
 // From CP DLL
 #define MOD_RESOURCES_PRODUCTION_COST_MODIFIERS
+
+/////////////////////
+// Lekmod AI project (LAI_) switches. Each can be turned off on its own.
+
+// Crash fix (all players): tourism influence at turn end read the capital of a civ that has none yet (stock v35.4 crash)
+#define LAI_FIX_INFLUENCE_NO_CAPITAL
 #endif
 
 // From VMC DLL
