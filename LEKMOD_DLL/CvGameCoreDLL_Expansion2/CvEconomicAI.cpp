@@ -3484,6 +3484,17 @@ bool EconomicAIHelpers::IsTestStrategy_FoundCity(EconomicAIStrategyTypes /*eStra
 				return false;
 			}
 
+#ifdef LAI_SETTLER_SAFETY
+			const bool bLaiNewAI = GC.getGame().LaiUsesNewAI(pPlayer->GetID());
+
+			// A settler that fights (America's Pioneer) can't share its tile with an escort, so the two would never set off. It doesn't need one either.
+			if(bLaiNewAI && pFirstSettler->IsCombatUnit())
+			{
+				pPlayer->addAIOperation(AI_OPERATION_QUICK_COLONIZE, NO_PLAYER, iBestArea);
+				return true;
+			}
+#endif
+
 			bool bCanEmbark = GET_TEAM(pPlayer->getTeam()).canEmbark() || pPlayer->GetPlayerTraits()->IsEmbarkedAllWater();
 			bool bWantEscort = false;
 
@@ -3511,6 +3522,20 @@ bool EconomicAIHelpers::IsTestStrategy_FoundCity(EconomicAIStrategyTypes /*eStra
 					iArea = iBestArea;
 					bWantEscort = IsAreaSafeForQuickColony(iArea, pPlayer);
 				}
+
+#ifdef LAI_SETTLER_SAFETY
+				// The choice above is the wrong way round: it asks for an escort where the area is safe, and sends settlers alone on the home continent.
+				// Only a settler that goes overseas to a place without visible enemies travels alone.
+				if(bLaiNewAI)
+				{
+					CvPlot* pSite = pPlayer->GetBestSettlePlot(pFirstSettler, true, iArea);
+					if(!pSite && iArea != -1)
+					{
+						pSite = pPlayer->GetBestSettlePlot(pFirstSettler, true, -1);
+					}
+					bWantEscort = !pSite || pSite->getArea() == pFirstSettler->getArea() || !IsAreaSafeForQuickColony(pSite->getArea(), pPlayer);
+				}
+#endif
 
 				if (bWantEscort)
 				{

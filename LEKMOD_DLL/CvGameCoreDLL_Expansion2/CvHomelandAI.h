@@ -230,6 +230,9 @@ private:
 	void PlotExplorerMoves();
 	void PlotExplorerSeaMoves();
 	void PlotFirstTurnSettlerMoves();
+#ifdef LAI_FIRST_CITY_WALK
+	bool LaiMoveToFirstCitySite(UnitHandle pUnit);
+#endif
 	void PlotGarrisonMoves(bool bCityStateOnly = false);
 	void PlotHealMoves();
 	void PlotMovesToSafety();

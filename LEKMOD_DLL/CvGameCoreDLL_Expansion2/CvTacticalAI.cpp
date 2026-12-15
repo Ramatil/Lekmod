@@ -372,6 +372,14 @@ void CvTacticalAI::CommandeerUnits()
 			continue;
 		}
 
+#ifdef LAI_SETTLER_SAFETY
+		// Settlers that can fight (America's Pioneer) are there to found cities, not to attack
+		else if(pLoopUnit->AI_getUnitAIType() == UNITAI_SETTLE && !m_pPlayer->isBarbarian() && !m_pPlayer->isMinorCiv() && GC.getGame().LaiUsesNewAI(m_pPlayer->GetID()))
+		{
+			continue;
+		}
+#endif
+
 		// We want ALL the barbarians and air units (that are combat ready)
 		else if(pLoopUnit->isBarbarian() || (pLoopUnit->getDomainType() == DOMAIN_AIR && pLoopUnit->getDamage() < 50 && !m_pPlayer->GetMilitaryAI()->WillAirUnitRebase(pLoopUnit.pointer())))
 		{
@@ -3897,6 +3905,108 @@ void CvTacticalAI::ReviewUnassignedUnits()
 
 // OPERATIONAL AI SUPPORT FUNCTIONS
 
+#ifdef LAI_SETTLER_SAFETY
+/// LAI: A settler without an escort must not end its turn where an enemy in sight can take it (the path finder only checks later turns).
+/// Steps to a reachable tile out of reach instead, or waits. Returns true if the move for this turn is done.
+bool CvTacticalAI::LaiMoveLoneSettlerCarefully(UnitHandle pSettler, CvPlot* pEndTurnPlot, CvAIEscortedOperation* pOperation)
+{
+	CvPlot* pTarget = pOperation->GetTargetPlot();
+	if(!pSettler || !pEndTurnPlot || !pTarget || pSettler->IsCombatUnit() || pSettler->AI_getUnitAIType() != UNITAI_SETTLE || !GC.getGame().LaiUsesNewAI(m_pPlayer->GetID()))
+	{
+		return false;
+	}
+
+	// Reaching the site with movement left means that the city is founded right away
+	if(pEndTurnPlot == pTarget && pSettler->LaiGetPathMovesLeft() > 0)
+	{
+		return false;
+	}
+
+	if(!m_pPlayer->LaiCanVisibleEnemyReach(pEndTurnPlot))
+	{
+		return false;
+	}
+
+	const TeamTypes eTeam = m_pPlayer->getTeam();
+	const PlayerTypes ePlayer = m_pPlayer->GetID();
+	const int iStartX = pSettler->getX();
+	const int iStartY = pSettler->getY();
+	const int iRange = pSettler->baseMoves();
+	CvPlot* pBestPlot = NULL;
+	int iBestScore = 0;
+
+	for(int iDX = -iRange; iDX <= iRange; iDX++)
+	{
+		for(int iDY = -iRange; iDY <= iRange; iDY++)
+		{
+			CvPlot* pLoopPlot = plotXYWithRangeCheck(iStartX, iStartY, iDX, iDY, iRange);
+			if(!pLoopPlot || !pLoopPlot->isRevealed(eTeam))
+			{
+				continue;
+			}
+
+			const bool bOurCity = pLoopPlot->isCity() && pLoopPlot->getOwner() == ePlayer;
+			if(!bOurCity && m_pPlayer->LaiCanVisibleEnemyReach(pLoopPlot))
+			{
+				continue;
+			}
+
+			// Closest to the site first, then the better guarded one
+			int iScore = -10 * plotDistance(pLoopPlot->getX(), pLoopPlot->getY(), pTarget->getX(), pTarget->getY());
+			if(pLoopPlot->getOwner() == ePlayer)
+			{
+				iScore += 5;
+			}
+			if(bOurCity || pLoopPlot->getNumDefenders(ePlayer) > 0)
+			{
+				iScore += 8;
+			}
+
+			if(pBestPlot != NULL && iScore <= iBestScore)
+			{
+				continue;
+			}
+
+			if(pLoopPlot != pSettler->plot())
+			{
+				int iTurns = 0;
+				if(!pSettler->GeneratePath(pLoopPlot, MOVE_UNITS_IGNORE_DANGER, false /*bReuse*/, &iTurns) || iTurns > 1)
+				{
+					continue;
+				}
+			}
+
+			iBestScore = iScore;
+			pBestPlot = pLoopPlot;
+		}
+	}
+
+	// Enemies can reach everything around us: going on is as good as anything
+	if(pBestPlot == NULL)
+	{
+		return false;
+	}
+
+	const bool bCloser = plotDistance(pBestPlot->getX(), pBestPlot->getY(), pTarget->getX(), pTarget->getY()) < plotDistance(iStartX, iStartY, pTarget->getX(), pTarget->getY());
+	ExecuteMoveToPlot(pSettler, pBestPlot);
+
+	if(GC.getLogging() && GC.getAILogging())
+	{
+		CvString strLogString;
+		strLogString.Format("LAI lone settler avoids enemy, From X: %d, Y: %d, To X: %d, Y: %d, %s", iStartX, iStartY, pBestPlot->getX(), pBestPlot->getY(), bCloser ? "going on" : "planning again");
+		LogTacticalMessage(strLogString);
+	}
+
+	// No way forward for now: start over next turn, with an escort or towards a safer site
+	if(!bCloser)
+	{
+		pOperation->SetToAbort(AI_ABORT_LOST_PATH);
+	}
+
+	return true;
+}
+#endif
+
 /// Move a single stack (civilian plus escort) to its destination
 void CvTacticalAI::PlotSingleHexOperationMoves(CvAIEscortedOperation* pOperation)
 {
@@ -4059,6 +4169,12 @@ void CvTacticalAI::PlotSingleHexOperationMoves(CvAIEscortedOperation* pOperation
 				bSaveMoves = (pCivilianMove == pOperation->GetTargetPlot());
 				if(pThisArmy->GetNumSlotsFilled() == 1)
 				{
+#ifdef LAI_SETTLER_SAFETY
+					if(LaiMoveLoneSettlerCarefully(pCivilian, pCivilianMove, pOperation))
+					{
+						return;
+					}
+#endif
 					ExecuteMoveToPlot(pCivilian, pCivilianMove, bSaveMoves);
 					if(GC.getLogging() && GC.getAILogging())
 					{

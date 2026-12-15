@@ -870,6 +870,9 @@ private:
 
 	// Operational AI support functions
 	void PlotSingleHexOperationMoves(CvAIEscortedOperation* pOperation);
+#ifdef LAI_SETTLER_SAFETY
+	bool LaiMoveLoneSettlerCarefully(UnitHandle pSettler, CvPlot* pEndTurnPlot, CvAIEscortedOperation* pOperation);
+#endif
 	void PlotEnemyTerritoryOperationMoves(CvAIEnemyTerritoryOperation* pOperation);
 	void PlotNavalEscortOperationMoves(CvAINavalEscortedOperation* pOperation);
 	void PlotFreeformNavalOperationMoves(CvAINavalOperation* pOperation);

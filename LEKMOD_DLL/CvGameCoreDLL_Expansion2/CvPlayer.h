@@ -1720,6 +1720,10 @@ public:
 
 	int GetBestSettleAreas(int iMinScore, int& iFirstArea, int& iSecondArea);
 	CvPlot* GetBestSettlePlot(CvUnit* pUnit, bool bEscorted, int iArea = -1) const;
+#ifdef LAI_SETTLER_SAFETY
+	bool LaiCanVisibleEnemyReach(const CvPlot* pPlot, int iExtraRange = 0) const;
+	bool LaiIsSiteRiskyForLoneSettler(const CvPlot* pPlot) const;
+#endif
 
 	// New Victory Stuff
 	int GetNumWonders() const;

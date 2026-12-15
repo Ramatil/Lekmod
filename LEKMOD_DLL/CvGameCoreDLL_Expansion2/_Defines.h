@@ -1552,6 +1552,12 @@ Diversify Spain and Australia's NW Discovery bonus
 
 // Testing only: lets the benchmark runner make chosen civs play without our AI changes, to compare old and new AI in one game (default: every civ uses them)
 #define LAI_HEAD_TO_HEAD
+
+// AI majors: a civ whose first settler stands where no city is allowed (a neighbour settled too close) walks to the best site nearby instead of waiting there until it dies
+#define LAI_FIRST_CITY_WALK
+
+// AI majors: settlers on land get an escort if one is near, lone settlers pick sites and night stops that no visible enemy can reach, and settlers that can fight (Pioneer) travel alone and stay out of battles
+#define LAI_SETTLER_SAFETY
 #endif
 
 // From VMC DLL

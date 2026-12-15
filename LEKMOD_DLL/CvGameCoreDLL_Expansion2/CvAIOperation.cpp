@@ -3087,6 +3087,13 @@ void CvAIOperationFoundCity::Init(int iID, PlayerTypes eOwner, PlayerTypes /*eEn
 
 				// try to get the escort from existing units that are waiting around
 				GrabUnitsFromTheReserves(pMusterPt, pTargetSite);
+#ifdef LAI_SETTLER_SAFETY
+				const bool bLaiNewAI = GC.getGame().LaiUsesNewAI(m_eOwner);
+				if(bLaiNewAI && pArmyAI->GetNumSlotsFilled() <= 1)
+				{
+					LaiAddNearbyEscort(pArmyAI, pOurCivilian);
+				}
+#endif
 				if(pArmyAI->GetNumSlotsFilled() > 1)
 				{
 					pArmyAI->SetArmyAIState(ARMYAISTATE_WAITING_FOR_UNITS_TO_CATCH_UP);
@@ -3096,7 +3103,11 @@ void CvAIOperationFoundCity::Init(int iID, PlayerTypes eOwner, PlayerTypes /*eEn
 				{
 					// There was no escort immediately available.  Let's look for a "safe" city site instead
 
+#ifdef LAI_SETTLER_SAFETY
+					if (bLaiNewAI || eOwner == -1 || GET_PLAYER(eOwner).getNumCities() > 1 || GET_PLAYER(eOwner).GetDiplomacyAI()->GetBoldness() > 5)
+#else
 					if (eOwner == -1 || GET_PLAYER(eOwner).getNumCities() > 1 || GET_PLAYER(eOwner).GetDiplomacyAI()->GetBoldness() > 5) // unless we'd rather play it safe
+#endif
 					{
 						pNewTarget = FindBestTarget(pOurCivilian, true);
 					}
@@ -3123,6 +3134,12 @@ void CvAIOperationFoundCity::Init(int iID, PlayerTypes eOwner, PlayerTypes /*eEn
 						m_viListOfUnitsWeStillNeedToBuild.clear();
 
 						// Change the muster point
+#ifdef LAI_SETTLER_SAFETY
+						if(bLaiNewAI)
+						{
+							SetTargetPlot(pNewTarget);	// the settler follows the operation's target, not the army's goal
+						}
+#endif
 						pArmyAI->SetGoalPlot(pNewTarget);
 						SetMusterPlot(pOurCivilian->plot());
 						pArmyAI->SetXY(GetMusterPlot()->getX(), GetMusterPlot()->getY());
@@ -3189,7 +3206,12 @@ bool CvAIOperationFoundCity::ArmyInPosition(CvArmyAI* pArmy)
 			if(pSettler != NULL && pEscort != NULL && pSettler->plot() == pEscort->plot())
 			{
 				// let's see if the target still makes sense (this is modified from RetargetCivilian)
+#ifdef LAI_SETTLER_SAFETY
+				// "Only safe" means something now, and this settler has its escort
+				CvPlot* pBetterTarget = FindBestTarget(pSettler, !GC.getGame().LaiUsesNewAI(m_eOwner));
+#else
 				CvPlot* pBetterTarget = FindBestTarget(pSettler, true);
+#endif
 
 				// No targets at all!  Abort
 				if(pBetterTarget == NULL)
@@ -3296,6 +3318,13 @@ bool CvAIOperationFoundCity::ArmyInPosition(CvArmyAI* pArmy)
 /// Find the plot where we want to settle
 CvPlot* CvAIOperationFoundCity::FindBestTarget(CvUnit* pUnit, bool bOnlySafePaths)
 {
+#ifdef LAI_SETTLER_SAFETY
+	// GetBestSettlePlot wants to know whether the settler has an escort: the opposite of "only safe paths"
+	if(GC.getGame().LaiUsesNewAI(m_eOwner))
+	{
+		bOnlySafePaths = !bOnlySafePaths;
+	}
+#endif
 	CvPlot* pResult = GET_PLAYER(m_eOwner).GetBestSettlePlot(pUnit, bOnlySafePaths /*m_bEscorted*/, m_iTargetArea);
 	if (pResult == NULL)
 	{
@@ -3306,6 +3335,142 @@ CvPlot* CvAIOperationFoundCity::FindBestTarget(CvUnit* pUnit, bool bOnlySafePath
 }
 
 
+#ifdef LAI_SETTLER_SAFETY
+/// LAI: Take any healthy land unit that can be with the settler within a few turns as its escort (stock only takes spear and sword types)
+bool CvAIOperationFoundCity::LaiAddNearbyEscort(CvArmyAI* pArmy, CvUnit* pSettler)
+{
+	const int iMaxDistance = 8;
+	const int iMaxTurns = 3;
+	const int iMinHealthPercent = 60;
+
+	if(!pArmy || !pSettler || pSettler->IsCombatUnit())
+	{
+		return false;
+	}
+
+	CvPlayerAI& kPlayer = GET_PLAYER(m_eOwner);
+	CvUnit* pBestUnit = NULL;
+	int iBestScore = MAX_INT;
+
+	int iLoop = 0;
+	for(CvUnit* pLoopUnit = kPlayer.firstUnit(&iLoop); pLoopUnit != NULL; pLoopUnit = kPlayer.nextUnit(&iLoop))
+	{
+		if(!pLoopUnit->IsCombatUnit() || pLoopUnit->getDomainType() != DOMAIN_LAND || pLoopUnit->isDelayedDeath() || pLoopUnit->getArmyID() != FFreeList::INVALID_INDEX)
+		{
+			continue;
+		}
+
+		const UnitAITypes eUnitAI = pLoopUnit->AI_getUnitAIType();
+		if(eUnitAI == UNITAI_EXPLORE || eUnitAI == UNITAI_SETTLE || pLoopUnit->getDropRange() != 0 || !pLoopUnit->canRecruitFromTacticalAI())
+		{
+			continue;
+		}
+
+		if(pLoopUnit->getArea() != pSettler->getArea() || pLoopUnit->GetCurrHitPoints() * 100 < pLoopUnit->GetMaxHitPoints() * iMinHealthPercent)
+		{
+			continue;
+		}
+
+		if(plotDistance(pLoopUnit->getX(), pLoopUnit->getY(), pSettler->getX(), pSettler->getY()) > iMaxDistance)
+		{
+			continue;
+		}
+
+		// Not the garrison of a city with enemies around
+		const CvCity* pCity = pLoopUnit->plot()->getPlotCity();
+		if(pCity && pCity->getThreatValue() > 0)
+		{
+			continue;
+		}
+
+		const int iTurns = TurnsToReachTarget(pLoopUnit, pSettler->plot(), false /*bReusePaths*/, true /*bIgnoreUnits*/, true /*bIgnoreStacking*/);
+		if(iTurns > iMaxTurns)
+		{
+			continue;
+		}
+
+		// Nearest first, then the stronger one
+		const int iScore = iTurns * 1000 - pLoopUnit->GetBaseCombatStrength();
+		if(iScore < iBestScore)
+		{
+			iBestScore = iScore;
+			pBestUnit = pLoopUnit;
+		}
+	}
+
+	if(!pBestUnit)
+	{
+		return false;
+	}
+
+	pArmy->AddUnit(pBestUnit->GetID(), 1);
+	m_viListOfUnitsWeStillNeedToBuild.clear();
+	if(GC.getLogging() && GC.getAILogging())
+	{
+		CvString strMsg;
+		strMsg.Format("LAI nearby escort: %s at X: %d, Y: %d", pBestUnit->getUnitInfo().GetDescription(), pBestUnit->getX(), pBestUnit->getY());
+		LogOperationSpecialMessage(strMsg);
+	}
+	return true;
+}
+
+/// LAI: A settler is waiting for an escort to be trained. Look again every turn: is there an escort near, or a safe site to go to alone?
+void CvAIOperationFoundCity::LaiReviewWaitingSettler()
+{
+	const int iMaxWaitTurns = 15;
+
+	// A city is training the escort already
+	if(m_viListOfUnitsCitiesHaveCommittedToBuild.size() > 0)
+	{
+		return;
+	}
+
+	CvArmyAI* pArmy = GET_PLAYER(m_eOwner).getArmyAI(m_viArmyIDs[0]);
+	if(!pArmy)
+	{
+		return;
+	}
+
+	CvArmyFormationSlot* pSlot = pArmy->GetFormationSlot(0);
+	CvUnit* pSettler = GET_PLAYER(m_eOwner).getUnit(pSlot->GetUnitID());
+	if(!pSettler)
+	{
+		return;
+	}
+
+	GrabUnitsFromTheReserves(pSettler->plot(), GetTargetPlot());
+	if(pArmy->GetNumSlotsFilled() > 1 || LaiAddNearbyEscort(pArmy, pSettler))
+	{
+		pArmy->SetArmyAIState(ARMYAISTATE_WAITING_FOR_UNITS_TO_CATCH_UP);
+		m_eCurrentState = AI_OPERATION_STATE_GATHERING_FORCES;
+		return;
+	}
+
+	CvPlot* pSafeSite = FindBestTarget(pSettler, true);
+	if(pSafeSite != NULL || GC.getGame().getGameTurn() - pSlot->GetTurnAtCheckpoint() > iMaxWaitTurns)
+	{
+		if(pSafeSite != NULL)
+		{
+			SetTargetPlot(pSafeSite);
+			pArmy->SetGoalPlot(pSafeSite);
+		}
+		m_bEscorted = false;
+		m_viListOfUnitsWeStillNeedToBuild.clear();
+		pArmy->SetArmyAIState(ARMYAISTATE_MOVING_TO_DESTINATION);
+		m_eCurrentState = AI_OPERATION_STATE_MOVING_TO_TARGET;
+		return;
+	}
+
+	// Keep waiting: GrabUnitsFromTheReserves took the escort off the list of units to train because it is optional
+	m_viListOfUnitsWeStillNeedToBuild.clear();
+	OperationSlot thisOperationSlot;
+	thisOperationSlot.m_iOperationID = m_iID;
+	thisOperationSlot.m_iArmyID = pArmy->GetID();
+	thisOperationSlot.m_iSlotID = 1;
+	m_viListOfUnitsWeStillNeedToBuild.push_back(thisOperationSlot);
+}
+#endif
+
 /// Returns true when we should abort the operation totally (besides when we have lost all units in it)
 bool CvAIOperationFoundCity::ShouldAbort()
 {
@@ -3314,6 +3479,13 @@ bool CvAIOperationFoundCity::ShouldAbort()
 
 	if(!rtnValue)
 	{
+#ifdef LAI_SETTLER_SAFETY
+		if(m_eCurrentState == AI_OPERATION_STATE_RECRUITING_UNITS && m_bEscorted && GC.getGame().LaiUsesNewAI(m_eOwner))
+		{
+			LaiReviewWaitingSettler();
+		}
+		else
+#endif
 		if(m_eCurrentState == AI_OPERATION_STATE_RECRUITING_UNITS && m_bEscorted)
 		{
 			CvArmyAI* pThisArmy = GET_PLAYER(m_eOwner).getArmyAI(m_viArmyIDs[0]);

@@ -570,6 +570,10 @@ public:
 
 private:
 	virtual CvPlot* FindBestTarget(CvUnit* pUnit, bool bOnlySafePaths);
+#ifdef LAI_SETTLER_SAFETY
+	bool LaiAddNearbyEscort(CvArmyAI* pArmy, CvUnit* pSettler);
+	void LaiReviewWaitingSettler();
+#endif
 };
 
 //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

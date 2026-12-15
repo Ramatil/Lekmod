@@ -917,6 +917,11 @@ void CvHomelandAI::PlotFirstTurnSettlerMoves()
 {
 	ClearCurrentMoveUnits();
 
+#if defined(LAI_FIRST_CITY_WALK) || defined(LAI_SETTLER_SAFETY)
+	const bool bLaiNewAI = !m_pPlayer->isMinorCiv() && !m_pPlayer->isBarbarian() && GC.getGame().LaiUsesNewAI(m_pPlayer->GetID());
+	std::vector<int> aiLaiSettlers;		// settlers we move ourselves once this loop is done with the unit list
+#endif
+
 	// Loop through all recruited units
 	for(list<int>::iterator it = m_CurrentTurnUnits.begin(); it != m_CurrentTurnUnits.end(); ++it)
 	{
@@ -933,7 +938,23 @@ void CvHomelandAI::PlotFirstTurnSettlerMoves()
 					m_CurrentMoveUnits.push_back(unit);
 					bGoingToSettle = true;
 				}
+#ifdef LAI_FIRST_CITY_WALK
+				// No city allowed here (a neighbour settled too close), and that won't change by waiting
+				else if(bLaiNewAI && pUnit->isFound())
+				{
+					aiLaiSettlers.push_back(pUnit->GetID());
+					bGoingToSettle = true;
+				}
+#endif
 			}
+#ifdef LAI_SETTLER_SAFETY
+			// A settler without a mission runs from enemies instead of standing still
+			else if(bLaiNewAI && m_pPlayer->getNumCities() > 0 && pUnit->isFound() && !pUnit->IsCombatUnit() && pUnit->getArmyID() == FFreeList::INVALID_INDEX && m_pPlayer->LaiCanVisibleEnemyReach(pUnit->plot()))
+			{
+				aiLaiSettlers.push_back(pUnit->GetID());
+				bGoingToSettle = true;
+			}
+#endif
 		}
 
 		// If we find a settler that isn't in an operation, let's keep him in place
@@ -944,11 +965,113 @@ void CvHomelandAI::PlotFirstTurnSettlerMoves()
 		}
 	}
 
+#if defined(LAI_FIRST_CITY_WALK) || defined(LAI_SETTLER_SAFETY)
+	for(unsigned int uiI = 0; uiI < aiLaiSettlers.size(); uiI++)
+	{
+		const int iUnitID = aiLaiSettlers[uiI];
+		UnitHandle pUnit = m_pPlayer->getUnit(iUnitID);
+		if(!pUnit)
+		{
+			continue;
+		}
+
+		bool bMoved = false;
+#ifdef LAI_FIRST_CITY_WALK
+		if(m_pPlayer->getNumCities() == 0)
+		{
+			bMoved = LaiMoveToFirstCitySite(pUnit);
+		}
+#endif
+#ifdef LAI_SETTLER_SAFETY
+		if(!bMoved && m_pPlayer->getNumCities() > 0)
+		{
+			bMoved = MoveCivilianToSafety(pUnit.pointer());
+		}
+#endif
+		if(!bMoved)
+		{
+			pUnit->PushMission(CvTypes::getMISSION_SKIP());
+			pUnit->finishMoves();
+		}
+		UnitProcessed(iUnitID);
+	}
+#endif
+
 	if(!m_CurrentMoveUnits.empty())
 	{
 		ExecuteFirstTurnSettlerMoves();
 	}
 }
+
+#ifdef LAI_FIRST_CITY_WALK
+/// LAI: We have no city and can't found one where the settler stands: walk to the best site nearby and found the capital there
+bool CvHomelandAI::LaiMoveToFirstCitySite(UnitHandle pUnit)
+{
+	const int iSearchRange = 6;
+	const int iPercentLostPerTurn = 15;		// every turn without a capital costs growth, science and production
+	const TeamTypes eTeam = m_pPlayer->getTeam();
+	CvPlot* pBestPlot = NULL;
+	int iBestValue = 0;
+
+	CvSiteEvaluatorForSettler* pEvaluator = GC.getGame().GetSettlerSiteEvaluator();
+	pEvaluator->ComputeFlavorMultipliers(m_pPlayer);
+
+	for(int iDX = -iSearchRange; iDX <= iSearchRange; iDX++)
+	{
+		for(int iDY = -iSearchRange; iDY <= iSearchRange; iDY++)
+		{
+			CvPlot* pLoopPlot = plotXYWithRangeCheck(pUnit->getX(), pUnit->getY(), iDX, iDY, iSearchRange);
+			if(!pLoopPlot || !pLoopPlot->isRevealed(eTeam) || pLoopPlot->getArea() != pUnit->getArea())
+			{
+				continue;
+			}
+
+			if(!pUnit->canFound(pLoopPlot) || pLoopPlot->IsAdjacentOwnedByOtherTeam(eTeam) || pLoopPlot->isVisibleEnemyUnit(m_pPlayer->GetID()))
+			{
+				continue;
+			}
+
+			int iValue = pEvaluator->PlotFoundValue(pLoopPlot, m_pPlayer, NO_YIELD, false);
+			if(iValue <= iBestValue)
+			{
+				continue;
+			}
+
+			int iTurns = 0;
+			if(!pUnit->GeneratePath(pLoopPlot, MOVE_UNITS_IGNORE_DANGER, false /*bReuse*/, &iTurns))
+			{
+				continue;
+			}
+
+			iValue = iValue / 100 * max(0, 100 - iPercentLostPerTurn * iTurns);
+			if(iValue > iBestValue)
+			{
+				iBestValue = iValue;
+				pBestPlot = pLoopPlot;
+			}
+		}
+	}
+
+	if(pBestPlot == NULL)
+	{
+		return false;
+	}
+
+	if(GC.getLogging() && GC.getAILogging())
+	{
+		CvString strLogString;
+		strLogString.Format("LAI first settler can't found at X: %d, Y: %d, going to X: %d, Y: %d", pUnit->getX(), pUnit->getY(), pBestPlot->getX(), pBestPlot->getY());
+		LogHomelandMessage(strLogString);
+	}
+
+	pUnit->PushMission(CvTypes::getMISSION_MOVE_TO(), pBestPlot->getX(), pBestPlot->getY(), MOVE_UNITS_IGNORE_DANGER);
+	if(pUnit->plot() == pBestPlot && pUnit->canMove() && pUnit->canFound(pBestPlot))
+	{
+		pUnit->PushMission(CvTypes::getMISSION_FOUND());
+	}
+	return true;
+}
+#endif
 
 /// Send units to garrison cities
 void CvHomelandAI::PlotGarrisonMoves(bool bCityStateOnly)

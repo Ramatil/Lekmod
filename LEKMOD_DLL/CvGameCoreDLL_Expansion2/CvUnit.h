@@ -1359,6 +1359,10 @@ public:
 	CvPlot* GetPathLastPlot() const;
 	const CvPathNodeArray& GetPathNodeArray() const;
 	CvPlot* GetPathEndTurnPlot() const;
+#ifdef LAI_SETTLER_SAFETY
+	// LAI: movement left on arrival at the destination of the last generated path
+	int LaiGetPathMovesLeft() const { return m_kLastPath.size() ? m_kLastPath[0].m_iData1 : 0; }
+#endif
 	CvPlot* GetPathAttackFromPlot(const CvPlot* pTargetPlot) const;
 
 	bool isBusyMoving() const;

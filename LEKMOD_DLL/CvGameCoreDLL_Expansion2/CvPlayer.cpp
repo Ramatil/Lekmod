@@ -30901,6 +30901,88 @@ int CvPlayer::GetBestSettleAreas(int iMinScore, int& iFirstArea, int& iSecondAre
 	return iNumFound;
 }
 
+#ifdef LAI_SETTLER_SAFETY
+//	--------------------------------------------------------------------------------
+/// LAI: Could an enemy unit that we can see now get to this plot on its next turn? A civilian alone there would be taken.
+/// Deliberately simple and careful: distance against movement, whatever the terrain in between.
+bool CvPlayer::LaiCanVisibleEnemyReach(const CvPlot* pPlot, int iExtraRange) const
+{
+	if(!pPlot)
+	{
+		return false;
+	}
+
+	const TeamTypes eTeam = getTeam();
+	const int iSearchRange = 4 + iExtraRange;	// no land unit of the early eras moves further
+
+	for(int iDX = -iSearchRange; iDX <= iSearchRange; iDX++)
+	{
+		for(int iDY = -iSearchRange; iDY <= iSearchRange; iDY++)
+		{
+			const CvPlot* pLoopPlot = plotXYWithRangeCheck(pPlot->getX(), pPlot->getY(), iDX, iDY, iSearchRange);
+			if(!pLoopPlot || !pLoopPlot->isVisible(eTeam) || !pLoopPlot->isVisibleEnemyUnit(GetID()))
+			{
+				continue;
+			}
+
+			const int iDistance = plotDistance(pPlot->getX(), pPlot->getY(), pLoopPlot->getX(), pLoopPlot->getY());
+			const int iNumUnits = (int)pLoopPlot->getNumUnits();
+			for(int iUnit = 0; iUnit < iNumUnits; iUnit++)
+			{
+				const CvUnit* pLoopUnit = pLoopPlot->getUnitByIndex(iUnit);
+				if(!pLoopUnit || pLoopUnit->isDelayedDeath() || !pLoopUnit->IsCombatUnit() || pLoopUnit->isInvisible(eTeam, false))
+				{
+					continue;
+				}
+
+				if(!GET_TEAM(eTeam).isAtWar(pLoopUnit->getTeam()))
+				{
+					continue;
+				}
+
+				// Land units take civilians on land, ships take them at sea
+				if(pLoopUnit->getDomainType() != (pPlot->isWater() ? DOMAIN_SEA : DOMAIN_LAND))
+				{
+					continue;
+				}
+
+				if(iDistance <= pLoopUnit->baseMoves() + iExtraRange)
+				{
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
+//	--------------------------------------------------------------------------------
+/// LAI: Is this a bad place for a settler without an escort: an enemy in sight that could be there in about a turn, or a barbarian camp next door?
+bool CvPlayer::LaiIsSiteRiskyForLoneSettler(const CvPlot* pPlot) const
+{
+	if(LaiCanVisibleEnemyReach(pPlot, 1))
+	{
+		return true;
+	}
+
+	const int iCampRange = 3;
+	for(int iDX = -iCampRange; iDX <= iCampRange; iDX++)
+	{
+		for(int iDY = -iCampRange; iDY <= iCampRange; iDY++)
+		{
+			const CvPlot* pLoopPlot = plotXYWithRangeCheck(pPlot->getX(), pPlot->getY(), iDX, iDY, iCampRange);
+			if(pLoopPlot && pLoopPlot->isRevealed(getTeam()) && pLoopPlot->getRevealedImprovementType(getTeam()) == (ImprovementTypes)GC.getBARBARIAN_CAMP_IMPROVEMENT())
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+#endif
+
 //	--------------------------------------------------------------------------------
 /// Find the best spot in the entire world for this unit to settle
 CvPlot* CvPlayer::GetBestSettlePlot(CvUnit* pUnit, bool bEscorted, int iArea) const
@@ -30916,6 +30998,10 @@ CvPlot* CvPlayer::GetBestSettlePlot(CvUnit* pUnit, bool bEscorted, int iArea) co
 
 	int iBestFoundValue = 0;
 	CvPlot* pBestFoundPlot = NULL;
+
+#ifdef LAI_SETTLER_SAFETY
+	const bool bLaiLoneSettler = !bEscorted && !isHuman() && !isMinorCiv() && !pUnit->IsCombatUnit() && GC.getGame().LaiUsesNewAI(GetID());
+#endif
 
 	int iEvalDistance = /*12*/ GC.getSETTLER_EVALUATION_DISTANCE();
 	int iDistanceDropoffMod = /*99*/ GC.getSETTLER_DISTANCE_DROPOFF_MODIFIER();
@@ -31004,6 +31090,13 @@ CvPlot* CvPlayer::GetBestSettlePlot(CvUnit* pUnit, bool bEscorted, int iArea) co
 						iValue /= 3;
 					}
 				}
+#ifdef LAI_SETTLER_SAFETY
+				// Asked last because it is the expensive question
+				if(bLaiLoneSettler && iValue > iBestFoundValue && LaiIsSiteRiskyForLoneSettler(pPlot))
+				{
+					continue;
+				}
+#endif
 				if(iValue > iBestFoundValue)
 				{
 					iBestFoundValue = iValue;
