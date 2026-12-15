@@ -3912,6 +3912,18 @@ bool CvTacticalAI::LaiIsCarefulSettler(UnitHandle pSettler) const
 	return pSettler && !pSettler->IsCombatUnit() && pSettler->AI_getUnitAIType() == UNITAI_SETTLE && GC.getGame().LaiUsesNewAI(m_pPlayer->GetID());
 }
 
+/// LAI: Is a land unit embarked on this tile? Two embarked units never share a tile (CvUnit::AreUnitsOfSameType), so here a settler and its escort can't be together.
+static bool LaiIsSeaPlot(const CvPlot* pPlot)
+{
+	return pPlot->isWater() && !pPlot->IsAllowsWalkWater();
+}
+
+/// LAI: Could a settler be taken if it ended its turn here on its own? Barbarians come out of camps on land, so camps don't matter at sea.
+bool CvTacticalAI::LaiIsDangerousStop(const CvPlot* pPlot) const
+{
+	return m_pPlayer->LaiCanVisibleEnemyReach(pPlot) || (!LaiIsSeaPlot(pPlot) && m_pPlayer->LaiIsCampNear(pPlot, 2));
+}
+
 /// LAI: Of the tiles the settler gets to this turn and where no enemy in sight can take it, the one nearest to pTowards. NULL if there is none.
 CvPlot* CvTacticalAI::LaiFindSafePlotTowards(UnitHandle pSettler, CvPlot* pTowards)
 {
@@ -3949,7 +3961,7 @@ CvPlot* CvTacticalAI::LaiFindSafePlotTowards(UnitHandle pSettler, CvPlot* pTowar
 			{
 				iScore += 8;
 			}
-			else if(m_pPlayer->LaiIsCampNear(pLoopPlot, 2))
+			else if(!LaiIsSeaPlot(pLoopPlot) && m_pPlayer->LaiIsCampNear(pLoopPlot, 2))
 			{
 				iScore -= 25;
 			}
@@ -3992,7 +4004,7 @@ bool CvTacticalAI::LaiMoveLoneSettlerCarefully(UnitHandle pSettler, CvPlot* pEnd
 		return false;
 	}
 
-	if(!m_pPlayer->LaiCanVisibleEnemyReach(pEndTurnPlot) && !m_pPlayer->LaiIsCampNear(pEndTurnPlot, 2))
+	if(!LaiIsDangerousStop(pEndTurnPlot))
 	{
 		return false;
 	}
@@ -4106,7 +4118,7 @@ bool CvTacticalAI::LaiRegroupSettlerAndEscort(UnitHandle pSettler, UnitHandle pE
 	}
 
 	ExecuteMoveToPlot(pSettler, pWaitPlot);
-	ExecuteMoveToPlot(pEscort, pWaitPlot);
+	ExecuteMoveToPlot(pEscort, LaiIsSeaPlot(pWaitPlot) ? pEscort->plot() : pWaitPlot);
 	if(GC.getLogging() && GC.getAILogging())
 	{
 		CvString strLogString;
@@ -4127,6 +4139,58 @@ bool CvTacticalAI::LaiCanFollowEscortTo(UnitHandle pSettler, CvPlot* pPlot) cons
 
 	int iTurns = 0;
 	return pSettler->GeneratePath(pPlot, MOVE_UNITS_IGNORE_DANGER, false /*bReuse*/, &iTurns) && iTurns <= 1;
+}
+
+/// LAI: At sea settler and escort can't share a tile, and an embarked escort can't protect anybody. So the settler keeps out of reach of ships by itself,
+/// and the escort sails the same way on its own and is the first to land if the shore isn't safe.
+void CvTacticalAI::LaiMovePairAtSea(UnitHandle pSettler, UnitHandle pEscort, CvPlot* pSettlerMove, CvAIEscortedOperation* pOperation, CvArmyAI* pArmy)
+{
+	const int iMaxWaitTurns = 6;
+	const int iGameTurn = GC.getGame().getGameTurn();
+	const int iEscortID = pEscort->GetID();
+	CvPlot* pTarget = pOperation->GetTargetPlot();
+
+	// After the departure this is the last turn the settler went on as planned
+	CvArmyFormationSlot* pSlot = pArmy->GetFormationSlot(0);
+	const bool bPatient = iGameTurn - pSlot->GetTurnAtCheckpoint() <= iMaxWaitTurns;
+
+	CvPlot* pSettlerPlot = pSettlerMove;
+	if(bPatient && LaiIsDangerousStop(pSettlerMove))
+	{
+		CvPlot* pSafePlot = LaiFindSafePlotTowards(pSettler, pTarget);
+		if(pSafePlot)
+		{
+			pSettlerPlot = pSafePlot;
+		}
+	}
+
+	if(pSettlerPlot == pSettlerMove)
+	{
+		pSlot->SetTurnAtCheckpoint(iGameTurn);
+	}
+
+	// The settler goes first, so that the escort's path ends on another tile
+	ExecuteMoveToPlot(pSettler, pSettlerPlot, pSettlerPlot == pTarget);
+
+	CvPlot* pEscortPlot = pEscort->plot();
+	if(pEscortPlot != pTarget && pEscort->GeneratePath(pTarget, 0, false /*bReuse*/))
+	{
+		CvPlot* pEndTurnPlot = pEscort->GetPathEndTurnPlot();
+		if(pEndTurnPlot)
+		{
+			pEscortPlot = pEndTurnPlot;
+		}
+	}
+	ExecuteMoveToPlot(pEscort, pEscortPlot);
+
+	if(GC.getLogging() && GC.getAILogging())
+	{
+		// Ruins can turn the escort into another unit, so ask for it again
+		const CvUnit* pEscortNow = m_pPlayer->getUnit(iEscortID);
+		CvString strLogString;
+		strLogString.Format("LAI settler at sea, Settler X: %d, Y: %d, Escort X: %d, Y: %d, %s", pSettler->getX(), pSettler->getY(), pEscortNow ? pEscortNow->getX() : -1, pEscortNow ? pEscortNow->getY() : -1, pSettlerPlot == pSettlerMove ? "going on" : "waiting");
+		LogTacticalMessage(strLogString);
+	}
 }
 
 /// LAI: Settler and escort end every turn on the same tile. The escort goes first, because it may see an enemy on the way and stop early.
@@ -4155,6 +4219,13 @@ bool CvTacticalAI::LaiMoveEscortedSettler(UnitHandle pSettler, UnitHandle pEscor
 		{
 			pMeetingPlot = pEscortMove;
 		}
+	}
+
+	// No meeting at sea
+	if(pMeetingPlot ? LaiIsSeaPlot(pMeetingPlot) : (LaiIsSeaPlot(pHere) || LaiIsSeaPlot(pSettlerMove)))
+	{
+		LaiMovePairAtSea(pSettler, pEscort, pSettlerMove, pOperation, pArmy);
+		return true;
 	}
 
 	// Is one of our own units in the way?

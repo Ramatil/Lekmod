@@ -3213,6 +3213,11 @@ bool CvAIOperationFoundCity::ArmyInPosition(CvArmyAI* pArmy)
 #ifdef LAI_SETTLER_SAFETY
 				// Stock leaves out the site of this very mission here, so 64 of 65 settlers went to their second choice as soon as the escort was there
 				CvPlot* pBetterTarget = GC.getGame().LaiUsesNewAI(m_eOwner) ? LaiFindBestSite(pSettler, true) : FindBestTarget(pSettler, true);
+				if(GC.getGame().LaiUsesNewAI(m_eOwner))
+				{
+					// From now on: the last turn the settler went on as planned (CvTacticalAI::LaiMovePairAtSea)
+					pArmy->GetFormationSlot(0)->SetTurnAtCheckpoint(GC.getGame().getGameTurn());
+				}
 #else
 				CvPlot* pBetterTarget = FindBestTarget(pSettler, true);
 #endif

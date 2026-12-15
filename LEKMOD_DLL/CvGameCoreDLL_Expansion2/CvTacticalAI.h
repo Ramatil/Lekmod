@@ -873,10 +873,12 @@ private:
 #ifdef LAI_SETTLER_SAFETY
 	bool LaiIsCarefulSettler(UnitHandle pSettler) const;
 	bool LaiCanFollowEscortTo(UnitHandle pSettler, CvPlot* pPlot) const;
+	bool LaiIsDangerousStop(const CvPlot* pPlot) const;
 	CvPlot* LaiFindSafePlotTowards(UnitHandle pSettler, CvPlot* pTowards);
 	bool LaiMoveLoneSettlerCarefully(UnitHandle pSettler, CvPlot* pEndTurnPlot, CvAIEscortedOperation* pOperation);
 	bool LaiMoveWaitingSettler(UnitHandle pSettler);
 	bool LaiRegroupSettlerAndEscort(UnitHandle pSettler, UnitHandle pEscort);
+	void LaiMovePairAtSea(UnitHandle pSettler, UnitHandle pEscort, CvPlot* pSettlerMove, CvAIEscortedOperation* pOperation, CvArmyAI* pArmy);
 	bool LaiMoveEscortedSettler(UnitHandle pSettler, UnitHandle pEscort, CvPlot* pSettlerMove, CvAIEscortedOperation* pOperation, CvArmyAI* pArmy);
 #endif
 	void PlotEnemyTerritoryOperationMoves(CvAIEnemyTerritoryOperation* pOperation);
