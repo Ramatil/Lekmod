@@ -572,6 +572,8 @@ private:
 	virtual CvPlot* FindBestTarget(CvUnit* pUnit, bool bOnlySafePaths);
 #ifdef LAI_SETTLER_SAFETY
 	bool LaiAddNearbyEscort(CvArmyAI* pArmy, CvUnit* pSettler);
+	CvPlot* LaiFindSiteReachedThisTurn(CvUnit* pSettler);
+	bool LaiTrainEscortNow(CvUnit* pSettler, bool& bCityInArea);
 	void LaiReviewWaitingSettler();
 #endif
 };

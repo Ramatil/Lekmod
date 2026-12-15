@@ -3906,27 +3906,15 @@ void CvTacticalAI::ReviewUnassignedUnits()
 // OPERATIONAL AI SUPPORT FUNCTIONS
 
 #ifdef LAI_SETTLER_SAFETY
-/// LAI: A settler without an escort must not end its turn where an enemy in sight can take it (the path finder only checks later turns).
-/// Steps to a reachable tile out of reach instead, or waits. Returns true if the move for this turn is done.
-bool CvTacticalAI::LaiMoveLoneSettlerCarefully(UnitHandle pSettler, CvPlot* pEndTurnPlot, CvAIEscortedOperation* pOperation)
+/// LAI: Do the careful moves below apply to this unit?
+bool CvTacticalAI::LaiIsLoneSettler(UnitHandle pSettler) const
 {
-	CvPlot* pTarget = pOperation->GetTargetPlot();
-	if(!pSettler || !pEndTurnPlot || !pTarget || pSettler->IsCombatUnit() || pSettler->AI_getUnitAIType() != UNITAI_SETTLE || !GC.getGame().LaiUsesNewAI(m_pPlayer->GetID()))
-	{
-		return false;
-	}
+	return pSettler && !pSettler->IsCombatUnit() && pSettler->AI_getUnitAIType() == UNITAI_SETTLE && GC.getGame().LaiUsesNewAI(m_pPlayer->GetID());
+}
 
-	// Reaching the site with movement left means that the city is founded right away
-	if(pEndTurnPlot == pTarget && pSettler->LaiGetPathMovesLeft() > 0)
-	{
-		return false;
-	}
-
-	if(!m_pPlayer->LaiCanVisibleEnemyReach(pEndTurnPlot))
-	{
-		return false;
-	}
-
+/// LAI: Of the tiles the settler gets to this turn and where no enemy in sight can take it, the one nearest to pTowards. NULL if there is none.
+CvPlot* CvTacticalAI::LaiFindSafePlotTowards(UnitHandle pSettler, CvPlot* pTowards)
+{
 	const TeamTypes eTeam = m_pPlayer->getTeam();
 	const PlayerTypes ePlayer = m_pPlayer->GetID();
 	const int iStartX = pSettler->getX();
@@ -3951,8 +3939,8 @@ bool CvTacticalAI::LaiMoveLoneSettlerCarefully(UnitHandle pSettler, CvPlot* pEnd
 				continue;
 			}
 
-			// Closest to the site first, then the better guarded one
-			int iScore = -10 * plotDistance(pLoopPlot->getX(), pLoopPlot->getY(), pTarget->getX(), pTarget->getY());
+			// Closest first, then the better guarded one. Barbarians that we don't see yet come out of camps.
+			int iScore = -10 * plotDistance(pLoopPlot->getX(), pLoopPlot->getY(), pTowards->getX(), pTowards->getY());
 			if(pLoopPlot->getOwner() == ePlayer)
 			{
 				iScore += 5;
@@ -3960,6 +3948,10 @@ bool CvTacticalAI::LaiMoveLoneSettlerCarefully(UnitHandle pSettler, CvPlot* pEnd
 			if(bOurCity || pLoopPlot->getNumDefenders(ePlayer) > 0)
 			{
 				iScore += 8;
+			}
+			else if(m_pPlayer->LaiIsCampNear(pLoopPlot, 2))
+			{
+				iScore -= 25;
 			}
 
 			if(pBestPlot != NULL && iScore <= iBestScore)
@@ -3981,12 +3973,39 @@ bool CvTacticalAI::LaiMoveLoneSettlerCarefully(UnitHandle pSettler, CvPlot* pEnd
 		}
 	}
 
+	return pBestPlot;
+}
+
+/// LAI: A settler without an escort must not end its turn where an enemy in sight can take it (the path finder only checks later turns), or next to a camp.
+/// Steps to a better tile instead, or waits. Returns true if the move for this turn is done.
+bool CvTacticalAI::LaiMoveLoneSettlerCarefully(UnitHandle pSettler, CvPlot* pEndTurnPlot, CvAIEscortedOperation* pOperation)
+{
+	CvPlot* pTarget = pOperation->GetTargetPlot();
+	if(!pEndTurnPlot || !pTarget || !LaiIsLoneSettler(pSettler))
+	{
+		return false;
+	}
+
+	// Reaching the site with movement left means that the city is founded right away
+	if(pEndTurnPlot == pTarget && pEndTurnPlot != pSettler->plot() && pSettler->LaiGetPathMovesLeft() > 0)
+	{
+		return false;
+	}
+
+	if(!m_pPlayer->LaiCanVisibleEnemyReach(pEndTurnPlot) && !m_pPlayer->LaiIsCampNear(pEndTurnPlot, 2))
+	{
+		return false;
+	}
+
 	// Enemies can reach everything around us: going on is as good as anything
+	CvPlot* pBestPlot = LaiFindSafePlotTowards(pSettler, pTarget);
 	if(pBestPlot == NULL)
 	{
 		return false;
 	}
 
+	const int iStartX = pSettler->getX();
+	const int iStartY = pSettler->getY();
 	const bool bCloser = plotDistance(pBestPlot->getX(), pBestPlot->getY(), pTarget->getX(), pTarget->getY()) < plotDistance(iStartX, iStartY, pTarget->getX(), pTarget->getY());
 	ExecuteMoveToPlot(pSettler, pBestPlot);
 
@@ -4003,6 +4022,65 @@ bool CvTacticalAI::LaiMoveLoneSettlerCarefully(UnitHandle pSettler, CvPlot* pEnd
 		pOperation->SetToAbort(AI_ABORT_LOST_PATH);
 	}
 
+	return true;
+}
+
+/// LAI: A settler that has nowhere to go now (no escort yet, or no path) goes home instead of standing in the open. Returns true if it moved.
+bool CvTacticalAI::LaiMoveWaitingSettler(UnitHandle pSettler)
+{
+	if(!LaiIsLoneSettler(pSettler) || pSettler->TurnProcessed() || !pSettler->canMove())
+	{
+		return false;
+	}
+
+	const PlayerTypes ePlayer = m_pPlayer->GetID();
+	CvPlot* pHere = pSettler->plot();
+	if(pHere->isCity() && pHere->getOwner() == ePlayer)
+	{
+		return false;
+	}
+
+	if((pHere->getOwner() == ePlayer || pHere->getNumDefenders(ePlayer) > 0) && !m_pPlayer->LaiCanVisibleEnemyReach(pHere, 1))
+	{
+		return false;
+	}
+
+	CvCity* pHome = NULL;
+	int iBestDistance = MAX_INT;
+	int iLoop = 0;
+	for(CvCity* pLoopCity = m_pPlayer->firstCity(&iLoop); pLoopCity != NULL; pLoopCity = m_pPlayer->nextCity(&iLoop))
+	{
+		if(pLoopCity->getArea() != pSettler->getArea())
+		{
+			continue;
+		}
+
+		const int iDistance = plotDistance(pLoopCity->getX(), pLoopCity->getY(), pHere->getX(), pHere->getY());
+		if(iDistance < iBestDistance)
+		{
+			iBestDistance = iDistance;
+			pHome = pLoopCity;
+		}
+	}
+
+	if(!pHome)
+	{
+		return false;
+	}
+
+	CvPlot* pBestPlot = LaiFindSafePlotTowards(pSettler, pHome->plot());
+	if(!pBestPlot || pBestPlot == pHere)
+	{
+		return false;
+	}
+
+	ExecuteMoveToPlot(pSettler, pBestPlot);
+	if(GC.getLogging() && GC.getAILogging())
+	{
+		CvString strLogString;
+		strLogString.Format("LAI waiting settler goes home, From X: %d, Y: %d, To X: %d, Y: %d", pHere->getX(), pHere->getY(), pBestPlot->getX(), pBestPlot->getY());
+		LogTacticalMessage(strLogString);
+	}
 	return true;
 }
 #endif
@@ -4039,6 +4117,12 @@ void CvTacticalAI::PlotSingleHexOperationMoves(CvAIEscortedOperation* pOperation
 	        pThisArmy->GetArmyAIState() == ARMYAISTATE_WAITING_FOR_UNITS_TO_CATCH_UP)
 	{
 		pEscort = m_pPlayer->getUnit(pThisArmy->GetNextUnitID());
+#ifdef LAI_SETTLER_SAFETY
+		if(!pEscort)
+		{
+			LaiMoveWaitingSettler(pCivilian);
+		}
+#endif
 		if(!pEscort || pEscort->TurnProcessed())
 		{
 			// Escort died or was poached for other tactical action, operation will clean itself up when call CheckOnTarget()
@@ -4149,6 +4233,13 @@ void CvTacticalAI::PlotSingleHexOperationMoves(CvAIEscortedOperation* pOperation
 			if(!pCivilian->GeneratePath(pOperation->GetTargetPlot(), iFlags, false /*bReuse*/))
 			{
 				pOperation->RetargetCivilian(pCivilian.pointer(), pThisArmy);
+#ifdef LAI_SETTLER_SAFETY
+				// Don't stand still next to whatever blocked the way
+				if(pThisArmy->GetNumSlotsFilled() == 1)
+				{
+					LaiMoveWaitingSettler(pCivilian);
+				}
+#endif
 				pCivilian->finishMoves();
 				pEscort = m_pPlayer->getUnit(pThisArmy->GetNextUnitID());
 				if(pEscort)

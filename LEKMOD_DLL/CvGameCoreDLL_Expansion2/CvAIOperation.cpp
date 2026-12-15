@@ -3104,10 +3104,14 @@ void CvAIOperationFoundCity::Init(int iID, PlayerTypes eOwner, PlayerTypes /*eEn
 					// There was no escort immediately available.  Let's look for a "safe" city site instead
 
 #ifdef LAI_SETTLER_SAFETY
-					if (bLaiNewAI || eOwner == -1 || GET_PLAYER(eOwner).getNumCities() > 1 || GET_PLAYER(eOwner).GetDiplomacyAI()->GetBoldness() > 5)
-#else
-					if (eOwner == -1 || GET_PLAYER(eOwner).getNumCities() > 1 || GET_PLAYER(eOwner).GetDiplomacyAI()->GetBoldness() > 5) // unless we'd rather play it safe
+					if (bLaiNewAI)
+					{
+						// Settlers alone are lost four times as often as settlers with an escort: only go if it takes no night outside
+						pNewTarget = LaiFindSiteReachedThisTurn(pOurCivilian);
+					}
+					else
 #endif
+					if (eOwner == -1 || GET_PLAYER(eOwner).getNumCities() > 1 || GET_PLAYER(eOwner).GetDiplomacyAI()->GetBoldness() > 5) // unless we'd rather play it safe
 					{
 						pNewTarget = FindBestTarget(pOurCivilian, true);
 					}
@@ -3414,10 +3418,95 @@ bool CvAIOperationFoundCity::LaiAddNearbyEscort(CvArmyAI* pArmy, CvUnit* pSettle
 	return true;
 }
 
-/// LAI: A settler is waiting for an escort to be trained. Look again every turn: is there an escort near, or a safe site to go to alone?
+/// LAI: The best site without known dangers, but only if the settler gets there this turn. NULL if there is none.
+CvPlot* CvAIOperationFoundCity::LaiFindSiteReachedThisTurn(CvUnit* pSettler)
+{
+	CvPlot* pSite = FindBestTarget(pSettler, true);
+	if(!pSite)
+	{
+		return NULL;
+	}
+
+	int iTurns = 0;
+	if(pSite != pSettler->plot() && (!pSettler->GeneratePath(pSite, 0, false /*bReuse*/, &iTurns) || iTurns > 1))
+	{
+		return NULL;
+	}
+	return pSite;
+}
+
+/// LAI: Let the best city nearby train the escort now and finish what it is building afterwards (that production is not lost).
+/// Stock waits until a city happens to choose something new: 5 turns on average, against 3 for the training itself.
+bool CvAIOperationFoundCity::LaiTrainEscortNow(CvUnit* pSettler, bool& bCityInArea)
+{
+	const int iMaxTurns = 10;
+	bCityInArea = false;
+
+	CvPlayerAI& kPlayer = GET_PLAYER(m_eOwner);
+
+	// Cities train for the first mission in line. If that is another one, our turn comes later.
+	const bool bOurTurn = (kPlayer.PeekAtNextUnitToBuildForOperationSlot(m_iDefaultArea).m_iOperationID == m_iID);
+
+	CvCity* pBestCity = NULL;
+	int iBestTurns = iMaxTurns + 1;
+
+	int iLoop = 0;
+	for(CvCity* pLoopCity = kPlayer.firstCity(&iLoop); pLoopCity != NULL; pLoopCity = kPlayer.nextCity(&iLoop))
+	{
+		if(pLoopCity->getArea() != m_iDefaultArea || pLoopCity->IsPuppet() || pLoopCity->IsRazing() || pLoopCity->IsResistance())
+		{
+			continue;
+		}
+		bCityInArea = true;
+
+		if(!bOurTurn || pLoopCity->IsBuildingUnitForOperation())
+		{
+			continue;
+		}
+
+		// The next settler is worth more than the escort of this one
+		const UnitTypes eCurrentUnit = pLoopCity->getProductionUnit();
+		if(eCurrentUnit != NO_UNIT)
+		{
+			const CvUnitEntry* pkCurrentUnit = GC.getUnitInfo(eCurrentUnit);
+			if(pkCurrentUnit && pkCurrentUnit->GetDefaultUnitAIType() == UNITAI_SETTLE)
+			{
+				continue;
+			}
+		}
+
+		const UnitTypes eEscort = pLoopCity->GetUnitForOperation();
+		if(eEscort == NO_UNIT)
+		{
+			continue;
+		}
+
+		const int iTurns = pLoopCity->getProductionTurnsLeft(eEscort, 0) + plotDistance(pLoopCity->getX(), pLoopCity->getY(), pSettler->getX(), pSettler->getY()) / 2;
+		if(iTurns < iBestTurns)
+		{
+			iBestTurns = iTurns;
+			pBestCity = pLoopCity;
+		}
+	}
+
+	if(!pBestCity || !pBestCity->CommitToBuildingUnitForOperation())
+	{
+		return false;
+	}
+
+	if(GC.getLogging() && GC.getAILogging())
+	{
+		CvString strMsg;
+		strMsg.Format("LAI escort ordered in %s, here in about %d turns", pBestCity->getName().GetCString(), iBestTurns);
+		LogOperationSpecialMessage(strMsg);
+	}
+	return true;
+}
+
+/// LAI: A settler is waiting for an escort. Every turn: take one that is near, or go if the site is reached this turn, or have one trained
 void CvAIOperationFoundCity::LaiReviewWaitingSettler()
 {
-	const int iMaxWaitTurns = 15;
+	const int iMaxWaitTurns = 12;
 
 	// A city is training the escort already
 	if(m_viListOfUnitsCitiesHaveCommittedToBuild.size() > 0)
@@ -3446,28 +3535,42 @@ void CvAIOperationFoundCity::LaiReviewWaitingSettler()
 		return;
 	}
 
-	CvPlot* pSafeSite = FindBestTarget(pSettler, true);
-	if(pSafeSite != NULL || GC.getGame().getGameTurn() - pSlot->GetTurnAtCheckpoint() > iMaxWaitTurns)
-	{
-		if(pSafeSite != NULL)
-		{
-			SetTargetPlot(pSafeSite);
-			pArmy->SetGoalPlot(pSafeSite);
-		}
-		m_bEscorted = false;
-		m_viListOfUnitsWeStillNeedToBuild.clear();
-		pArmy->SetArmyAIState(ARMYAISTATE_MOVING_TO_DESTINATION);
-		m_eCurrentState = AI_OPERATION_STATE_MOVING_TO_TARGET;
-		return;
-	}
-
-	// Keep waiting: GrabUnitsFromTheReserves took the escort off the list of units to train because it is optional
+	// GrabUnitsFromTheReserves took the escort off the list of units to train because it is optional
 	m_viListOfUnitsWeStillNeedToBuild.clear();
 	OperationSlot thisOperationSlot;
 	thisOperationSlot.m_iOperationID = m_iID;
 	thisOperationSlot.m_iArmyID = pArmy->GetID();
 	thisOperationSlot.m_iSlotID = 1;
 	m_viListOfUnitsWeStillNeedToBuild.push_back(thisOperationSlot);
+
+	CvPlot* pLoneSite = LaiFindSiteReachedThisTurn(pSettler);
+	if(pLoneSite == NULL)
+	{
+		bool bCityInArea = false;
+		if(LaiTrainEscortNow(pSettler, bCityInArea))
+		{
+			return;
+		}
+
+		// Keep waiting, but not for ever, and not where no escort can come from
+		if(bCityInArea && GC.getGame().getGameTurn() - pSlot->GetTurnAtCheckpoint() <= iMaxWaitTurns)
+		{
+			return;
+		}
+
+		pLoneSite = FindBestTarget(pSettler, true);
+	}
+
+	// Alone, to the old target if there is no site without dangers
+	if(pLoneSite != NULL)
+	{
+		SetTargetPlot(pLoneSite);
+		pArmy->SetGoalPlot(pLoneSite);
+	}
+	m_bEscorted = false;
+	m_viListOfUnitsWeStillNeedToBuild.clear();
+	pArmy->SetArmyAIState(ARMYAISTATE_MOVING_TO_DESTINATION);
+	m_eCurrentState = AI_OPERATION_STATE_MOVING_TO_TARGET;
 }
 #endif
 

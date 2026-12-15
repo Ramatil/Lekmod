@@ -30958,20 +30958,19 @@ bool CvPlayer::LaiCanVisibleEnemyReach(const CvPlot* pPlot, int iExtraRange) con
 }
 
 //	--------------------------------------------------------------------------------
-/// LAI: Is this a bad place for a settler without an escort: an enemy in sight that could be there in about a turn, or a barbarian camp next door?
-bool CvPlayer::LaiIsSiteRiskyForLoneSettler(const CvPlot* pPlot) const
+/// LAI: Do we know of a barbarian camp within this many tiles?
+bool CvPlayer::LaiIsCampNear(const CvPlot* pPlot, int iRange) const
 {
-	if(LaiCanVisibleEnemyReach(pPlot, 1))
+	if(!pPlot)
 	{
-		return true;
+		return false;
 	}
 
-	const int iCampRange = 3;
-	for(int iDX = -iCampRange; iDX <= iCampRange; iDX++)
+	for(int iDX = -iRange; iDX <= iRange; iDX++)
 	{
-		for(int iDY = -iCampRange; iDY <= iCampRange; iDY++)
+		for(int iDY = -iRange; iDY <= iRange; iDY++)
 		{
-			const CvPlot* pLoopPlot = plotXYWithRangeCheck(pPlot->getX(), pPlot->getY(), iDX, iDY, iCampRange);
+			const CvPlot* pLoopPlot = plotXYWithRangeCheck(pPlot->getX(), pPlot->getY(), iDX, iDY, iRange);
 			if(pLoopPlot && pLoopPlot->isRevealed(getTeam()) && pLoopPlot->getRevealedImprovementType(getTeam()) == (ImprovementTypes)GC.getBARBARIAN_CAMP_IMPROVEMENT())
 			{
 				return true;
@@ -30980,6 +30979,13 @@ bool CvPlayer::LaiIsSiteRiskyForLoneSettler(const CvPlot* pPlot) const
 	}
 
 	return false;
+}
+
+//	--------------------------------------------------------------------------------
+/// LAI: Is this a bad place for a settler without an escort: an enemy in sight that could be there in about a turn, or a barbarian camp next door?
+bool CvPlayer::LaiIsSiteRiskyForLoneSettler(const CvPlot* pPlot) const
+{
+	return LaiCanVisibleEnemyReach(pPlot, 1) || LaiIsCampNear(pPlot, 3);
 }
 #endif
 

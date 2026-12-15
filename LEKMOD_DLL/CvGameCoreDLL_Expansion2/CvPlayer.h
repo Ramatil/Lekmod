@@ -1722,6 +1722,7 @@ public:
 	CvPlot* GetBestSettlePlot(CvUnit* pUnit, bool bEscorted, int iArea = -1) const;
 #ifdef LAI_SETTLER_SAFETY
 	bool LaiCanVisibleEnemyReach(const CvPlot* pPlot, int iExtraRange = 0) const;
+	bool LaiIsCampNear(const CvPlot* pPlot, int iRange) const;
 	bool LaiIsSiteRiskyForLoneSettler(const CvPlot* pPlot) const;
 #endif
 

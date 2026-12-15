@@ -20500,6 +20500,10 @@ bool CvCity::CommitToBuildingUnitForOperation()
 				if(eBestUnit != NO_UNIT)
 				{
 					// Always try to rush units for operational AI if possible
+#ifdef LAI_SETTLER_SAFETY
+					// The unit that we are training already will do: a second one is not needed
+					if(isHuman() || kPlayer.isMinorCiv() || !GC.getGame().LaiUsesNewAI(getOwner()) || getProductionUnit() != eBestUnit)
+#endif
 					pushOrder(ORDER_TRAIN, eBestUnit, eUnitAI, false, false, false, true /*bRush*/);
 					OperationSlot thisOperationSlot2 = kPlayer.CityCommitToBuildUnitForOperationSlot(getArea(), getProductionTurnsLeft(), this);
 					m_unitBeingBuiltForOperation = thisOperationSlot2;
