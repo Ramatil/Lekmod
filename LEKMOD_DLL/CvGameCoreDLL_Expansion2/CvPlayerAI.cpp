@@ -1588,7 +1588,11 @@ CvPlot* CvPlayerAI::FindBestArtistTargetPlot(CvUnit* pGreatArtist, int& iResultS
 				}
 			}
 
+#ifdef LAI_NO_HIDDEN_RESOURCES
+			eResource = pAdjacentPlot->getResourceType(getTeam());
+#else
 			eResource = pAdjacentPlot->getResourceType();
+#endif
 			if(eResource != NO_RESOURCE)
 			{
 				iScore += GetBuilderTaskingAI()->GetResourceWeight(eResource, NO_IMPROVEMENT, pAdjacentPlot->getNumResource()) * 10;

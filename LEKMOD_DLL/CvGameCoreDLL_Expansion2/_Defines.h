@@ -1543,6 +1543,15 @@ Diversify Spain and Australia's NW Discovery bonus
 
 // Crash fix (all players): tourism influence at turn end read the capital of a civ that has none yet (stock v35.4 crash)
 #define LAI_FIX_INFLUENCE_NO_CAPITAL
+
+// Equal conditions: AI major civs play by the human player's difficulty row and get none of the AI bonuses (city-states and barbarians are unchanged)
+#define LAI_EQUAL_CONDITIONS
+
+// Equal conditions: AI decisions no longer react to resources the AI's team has not revealed yet
+#define LAI_NO_HIDDEN_RESOURCES
+
+// Testing only: lets the benchmark runner make chosen civs play without our AI changes, to compare old and new AI in one game (default: every civ uses them)
+#define LAI_HEAD_TO_HEAD
 #endif
 
 // From VMC DLL

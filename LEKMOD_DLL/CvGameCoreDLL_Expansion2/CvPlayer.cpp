@@ -1806,10 +1806,10 @@ void CvPlayer::initFreeUnits(CvGameInitialItemsOverrides& /*kOverrides*/)
 #ifdef NQ_AI_HANDICAP_START // from Bing - Higher level AIs don't start with tech's and units which the player doesn't get.
 				if(!GC.getGame().isOption("GAMEOPTION_AI_HANDICAP_START"))
 				{
-					iFreeCount *= (gameStartEra.getStartingUnitMultiplier() + ((!isHuman()) ? gameHandicap.getAIStartingUnitMultiplier() : 0));
+					iFreeCount *= (gameStartEra.getStartingUnitMultiplier() + ((!LaiUsesHumanRules()) ? gameHandicap.getAIStartingUnitMultiplier() : 0));
 				}
 #else
-				iFreeCount *= (gameStartEra.getStartingUnitMultiplier() + ((!isHuman()) ? gameHandicap.getAIStartingUnitMultiplier() : 0));
+				iFreeCount *= (gameStartEra.getStartingUnitMultiplier() + ((!LaiUsesHumanRules()) ? gameHandicap.getAIStartingUnitMultiplier() : 0));
 #endif
 				// City states only get 1 of something
 				if(isMinorCiv() && iFreeCount > 1)
@@ -1842,12 +1842,12 @@ void CvPlayer::initFreeUnits(CvGameInitialItemsOverrides& /*kOverrides*/)
 #ifdef NQ_AI_HANDICAP_START // From Bing <3 thanks bruv - Higher level AIs don't start with tech's and units which the player doesn't get.
 	if(!GC.getGame().isOption("GAMEOPTION_AI_HANDICAP_START"))
 	{
-		if(!isHuman())
+		if(!LaiUsesHumanRules())
 			iFreeCount += gameHandicap.getAIStartingDefenseUnits();
 	}
 #else
 
-	if(!isHuman())
+	if(!LaiUsesHumanRules())
 		iFreeCount += gameHandicap.getAIStartingDefenseUnits();
 #endif
 
@@ -1861,11 +1861,11 @@ void CvPlayer::initFreeUnits(CvGameInitialItemsOverrides& /*kOverrides*/)
 #ifdef NQ_AI_HANDICAP_START // From bing <<3 - Higher level AIs don't start with tech's and units which the player doesn't get.
 	if(!GC.getGame().isOption("GAMEOPTION_AI_HANDICAP_START"))
 	{
-		if(!isHuman())
+		if(!LaiUsesHumanRules())
 			iFreeCount += gameHandicap.getAIStartingWorkerUnits();
 	}
 #else
-	if(!isHuman())
+	if(!LaiUsesHumanRules())
 		iFreeCount += gameHandicap.getAIStartingWorkerUnits();
 #endif
 
@@ -1879,11 +1879,11 @@ void CvPlayer::initFreeUnits(CvGameInitialItemsOverrides& /*kOverrides*/)
 #ifdef NQ_AI_HANDICAP_START // NQMP_Bing - Higher level AIs don't start with tech's and units which the player doesn't get.
 	if(!GC.getGame().isOption("GAMEOPTION_AI_HANDICAP_START"))
 	{
-		if(!isHuman())
+		if(!LaiUsesHumanRules())
 			iFreeCount += gameHandicap.getAIStartingExploreUnits();
 	}
 #else
-	if(!isHuman())
+	if(!LaiUsesHumanRules())
 		iFreeCount += gameHandicap.getAIStartingExploreUnits();
 #endif
 
@@ -21914,6 +21914,17 @@ CvHandicapInfo& CvPlayer::getHandicapInfo() const
 //	--------------------------------------------------------------------------------
 HandicapTypes CvPlayer::getHandicapType() const
 {
+#ifdef LAI_EQUAL_CONDITIONS
+	// LAI: AI major civs use the game's difficulty row (the one the human plays under) instead of HANDICAP_AI_DEFAULT
+	if(!isHuman() && LaiUsesHumanRules())
+	{
+		const HandicapTypes eGameHandicap = GC.getGame().getHandicapType();
+		if(eGameHandicap != NO_HANDICAP)
+		{
+			return eGameHandicap;
+		}
+	}
+#endif
 	return CvPreGame::handicap(GetID());
 }
 
@@ -22023,6 +22034,13 @@ void CvPlayer::setTeam(TeamTypes eTeam)
 //	--------------------------------------------------------------------------------
 bool CvPlayer::IsAITeammateOfHuman() const
 {
+#ifdef LAI_EQUAL_CONDITIONS
+	// LAI: this function is only used to withhold the AI's difficulty bonuses, and no major civ gets those now
+	if(LaiUsesHumanRules())
+	{
+		return true;
+	}
+#endif
 	bool bRtnValue = false;
 
 	for(int i = 0; i < MAX_PLAYERS; ++i)
@@ -22039,6 +22057,17 @@ bool CvPlayer::IsAITeammateOfHuman() const
 	}
 
 	return bRtnValue;
+}
+
+//	--------------------------------------------------------------------------------
+/// LAI: Does this player get the human's costs and modifiers (true) or the AI's difficulty bonuses (false)?
+bool CvPlayer::LaiUsesHumanRules() const
+{
+#ifdef LAI_EQUAL_CONDITIONS
+	return isHuman() || (!isMinorCiv() && !isBarbarian());
+#else
+	return isHuman();
+#endif
 }
 
 //	--------------------------------------------------------------------------------

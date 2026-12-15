@@ -1328,7 +1328,11 @@ int CvCitySpecializationAI::PlotValueForScience(CvPlot* pPlot)
 			CvPlot* pLoopPlot = plotCity(pPlot->getX(), pPlot->getY(), iI);
 			if(pLoopPlot != NULL)
 			{
+#ifdef LAI_NO_HIDDEN_RESOURCES
+				if(pLoopPlot->getResourceType(m_pPlayer->getTeam()) == NO_RESOURCE)
+#else
 				if(pLoopPlot->getResourceType() == NO_RESOURCE)
+#endif
 				{
 					if(pLoopPlot->getFeatureType() == NO_FEATURE)
 					{

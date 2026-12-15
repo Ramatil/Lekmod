@@ -470,7 +470,11 @@ int CvCitySiteEvaluator::PlotFoundValue(CvPlot* pPlot, CvPlayer* pPlayer, YieldT
 
 							FeatureTypes ePlotFeature = pLoopPlot->getFeatureType();
 							ImprovementTypes ePlotImprovement = pLoopPlot->getImprovementType();
+#ifdef LAI_NO_HIDDEN_RESOURCES
+							ResourceTypes ePlotResource = pLoopPlot->getResourceType(pPlayer->getTeam());
+#else
 							ResourceTypes ePlotResource = pLoopPlot->getResourceType();
+#endif
 
 							if (ePlotFeature == FEATURE_FOREST)
 							{

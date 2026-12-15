@@ -162,6 +162,9 @@ void CvLuaGame::RegisterMembers(lua_State* L)
 
 	Method(GetAIAutoPlay);
 	Method(SetAIAutoPlay);
+#ifdef LAI_HEAD_TO_HEAD
+	Method(LaiSetOldAIPlayers);
+#endif
 
 	Method(IsScoreDirty);
 	Method(SetScoreDirty);
@@ -1113,6 +1116,14 @@ int CvLuaGame::lSetAIAutoPlay(lua_State* L)
 {
 	return BasicLuaMethod(L, &CvGame::setAIAutoPlay);
 }
+#ifdef LAI_HEAD_TO_HEAD
+//------------------------------------------------------------------------------
+//int LaiSetOldAIPlayers(int iPlayerMask);
+int CvLuaGame::lLaiSetOldAIPlayers(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvGame::LaiSetOldAIPlayers);
+}
+#endif
 //------------------------------------------------------------------------------
 //bool isScoreDirty();
 int CvLuaGame::lIsScoreDirty(lua_State* L)

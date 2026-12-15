@@ -635,7 +635,7 @@ int CvTreasury::CalculateUnitCost(int& iFreeUnits, int& iPaidUnits, int& iBaseUn
 	}
 
 	// Human bonus for unit maintenance costs
-	if(m_pPlayer->isHuman())
+	if(m_pPlayer->LaiUsesHumanRules())
 	{
 		dFinalCost *= playerHandicap.getUnitCostPercent();
 		dFinalCost /= 100;
@@ -793,7 +793,7 @@ int CvTreasury::GetBuildingGoldMaintenance() const
 	//iMaintenance /= 100;
 
 	// Human bonus for Building maintenance costs
-	if(m_pPlayer->isHuman())
+	if(m_pPlayer->LaiUsesHumanRules())
 	{
 		iMaintenance *= playerHandicap.getBuildingCostPercent();
 		iMaintenance /= 100;

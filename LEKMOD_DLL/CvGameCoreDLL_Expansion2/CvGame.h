@@ -615,6 +615,10 @@ public:
 #endif
 
 	void LogGameState(bool bLogHeaders = false);
+	bool LaiUsesNewAI(PlayerTypes ePlayer) const;
+#ifdef LAI_HEAD_TO_HEAD
+	int LaiSetOldAIPlayers(int iPlayerMask);
+#endif
 #ifdef LAI_LOG_SCORECARD
 	void LaiLogScorecardTurn();
 	void LaiLogScorecardEvent(const char* szEvent, PlayerTypes ePlayer, PlayerTypes eOther, const char* szSubject, const char* szFlag, int iValue1, int iValue2);
@@ -753,6 +757,9 @@ protected:
 	// slewis - tutorial values
 
 	HandicapTypes m_eHandicap;
+#ifdef LAI_HEAD_TO_HEAD
+	int m_iLaiOldAIPlayers; // LAI: bit N set = major civ N plays without our AI changes (testing only, not saved)
+#endif
 	PlayerTypes m_ePausePlayer;
 	PlayerTypes m_eAIAutoPlayReturnPlayer;
 	UnitTypes m_eBestLandUnit;

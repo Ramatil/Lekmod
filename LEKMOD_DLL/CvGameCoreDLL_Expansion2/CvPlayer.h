@@ -1332,6 +1332,7 @@ public:
 
 	void setTeam(TeamTypes eTeam);
 	bool IsAITeammateOfHuman() const;
+	bool LaiUsesHumanRules() const;
 
 	PlayerColorTypes getPlayerColor() const;
 	const CvColorA& getPlayerTextColor() const;

@@ -1229,6 +1229,9 @@ void CvGame::reset(HandicapTypes eHandicap, bool bConstructorCall)
 
 
 	m_eHandicap = eHandicap;
+#ifdef LAI_HEAD_TO_HEAD
+	m_iLaiOldAIPlayers = 0;
+#endif
 
 	if(!bConstructorCall)
 	{
@@ -1465,13 +1468,20 @@ void CvGame::initFreeState(CvGameInitialItemsOverrides& kOverrides)
 
 						bool bValid = false;
 
+#ifdef LAI_EQUAL_CONDITIONS
+						// LAI: no free AI techs for major civs
+						const bool bGetsAIFreeTechs = kTeam.isMinorCiv() || kTeam.isBarbarian();
+#else
+						const bool bGetsAIFreeTechs = !kTeam.isHuman();
+#endif
+
 					#ifdef NQ_AI_HANDICAP_START // From bing - Higher level AIs don't start with tech's and units which the player doesn't get.
 						if(!GC.getGame().isOption("GAMEOPTION_AI_HANDICAP_START"))
 						{
 							if(!bValid)
 							{
 								if((getHandicapInfo().isFreeTechs(iI)) ||
-										(!(kTeam.isHuman())&& getHandicapInfo().isAIFreeTechs(iI)) ||
+										(bGetsAIFreeTechs && getHandicapInfo().isAIFreeTechs(iI)) ||
 										(pkTechInfo->GetEra() < getStartEra()))
 								{
 									bValid = true;
@@ -1493,7 +1503,7 @@ void CvGame::initFreeState(CvGameInitialItemsOverrides& kOverrides)
 						if(!bValid)
 						{
 							if((getHandicapInfo().isFreeTechs(iI)) ||
-									(!(kTeam.isHuman())&& getHandicapInfo().isAIFreeTechs(iI)) ||
+									(bGetsAIFreeTechs && getHandicapInfo().isAIFreeTechs(iI)) ||
 									(pkTechInfo->GetEra() < getStartEra()))
 							{
 								bValid = true;
@@ -12561,6 +12571,36 @@ void CvGame::LogGameState(bool bLogHeaders)
 	}
 }
 
+//	------------------------------------------------------------------------------------------------
+// LAI: Does this player use our AI changes? Every AI decision we change asks this, so that old and new
+// AI can play in the same game. True for everybody unless the benchmark runner said otherwise.
+bool CvGame::LaiUsesNewAI(PlayerTypes ePlayer) const
+{
+#ifdef LAI_HEAD_TO_HEAD
+	if(ePlayer >= 0 && ePlayer < MAX_MAJOR_CIVS)
+	{
+		return (m_iLaiOldAIPlayers & (1 << (int)ePlayer)) == 0;
+	}
+#else
+	UNREFERENCED_PARAMETER(ePlayer);
+#endif
+	return true;
+}
+
+#ifdef LAI_HEAD_TO_HEAD
+//	------------------------------------------------------------------------------------------------
+// LAI: testing only, called from Lua by the benchmark runner. Bit N set = major civ N plays the old AI.
+// Not saved, cleared whenever a game starts or loads, and ignored in multiplayer (it would desync).
+int CvGame::LaiSetOldAIPlayers(int iPlayerMask)
+{
+	if(!isNetworkMultiPlayer())
+	{
+		m_iLaiOldAIPlayers = iPlayerMask;
+	}
+	return m_iLaiOldAIPlayers;
+}
+#endif
+
 #ifdef LAI_LOG_SCORECARD
 //	------------------------------------------------------------------------------------------------
 // LAI: stable, language-independent name for a player in the scorecard logs (CIVILIZATION_x, MINOR_CIV_x)
@@ -12603,8 +12643,20 @@ void CvGame::LaiLogScorecardTurn()
 	static bool s_bLaiTurnsHeaderWritten = false;
 	if(!s_bLaiTurnsHeaderWritten)
 	{
-		pLog->Msg("Turn,Player,Civ,Alive,Cities,Population,Techs,Policies,WorldWonders,Units,MilitaryUnits,Gold,Score,KilledUnits,LostUnits,AtWarWithMajors");
+		pLog->Msg("Turn,Player,Civ,Alive,Cities,Population,Techs,Policies,WorldWonders,Units,MilitaryUnits,Gold,Score,KilledUnits,LostUnits,AtWarWithMajors,NewAI,Happiness,Science,Production,Food,Culture,Faith,NetGold,Settlers,Workers");
 		s_bLaiTurnsHeaderWritten = true;
+
+		// Which rules and which AI each civ plays with, once per session
+		for(int iPlayer = 0; iPlayer < MAX_MAJOR_CIVS; iPlayer++)
+		{
+			const PlayerTypes ePlayer = (PlayerTypes)iPlayer;
+			CvPlayer& kPlayer = GET_PLAYER(ePlayer);
+			if(kPlayer.isEverAlive())
+			{
+				LaiLogScorecardEvent("RULES", ePlayer, NO_PLAYER, kPlayer.getHandicapInfo().GetType(), LaiUsesNewAI(ePlayer) ? "NEW_AI" : "OLD_AI",
+					kPlayer.LaiUsesHumanRules() ? 1 : 0, kPlayer.getHandicapInfo().getHappinessDefault());
+			}
+		}
 	}
 
 	const int iTurn = getGameTurn();
@@ -12635,13 +12687,17 @@ void CvGame::LaiLogScorecardTurn()
 #endif
 
 		CvString strLine;
-		strLine.Format("%d,%d,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
+		strLine.Format("%d,%d,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
 			iTurn, iPlayer, LaiScorecardCivName((PlayerTypes)iPlayer), kPlayer.isAlive() ? 1 : 0,
 			kPlayer.getNumCities(), kPlayer.getTotalPopulation(),
 			GET_TEAM(kPlayer.getTeam()).GetTeamTechs()->GetNumTechsKnown(),
 			kPlayer.GetPlayerPolicies()->GetNumPoliciesOwned(), kPlayer.GetNumWonders(),
 			kPlayer.getNumUnits(), kPlayer.getNumMilitaryUnits(), kPlayer.GetTreasury()->GetGold(),
-			kPlayer.GetScore(), iKilledUnits, iLostUnits, iAtWarWithMajors);
+			kPlayer.GetScore(), iKilledUnits, iLostUnits, iAtWarWithMajors,
+			LaiUsesNewAI((PlayerTypes)iPlayer) ? 1 : 0, kPlayer.GetExcessHappiness(), kPlayer.GetScience(),
+			kPlayer.calculateTotalYield(YIELD_PRODUCTION), kPlayer.calculateTotalYield(YIELD_FOOD),
+			kPlayer.GetTotalJONSCulturePerTurn(), kPlayer.GetTotalFaithPerTurn(), kPlayer.GetTreasury()->CalculateBaseNetGold(),
+			kPlayer.GetNumUnitsWithUnitAI(UNITAI_SETTLE), kPlayer.GetNumUnitsWithUnitAI(UNITAI_WORKER));
 		pLog->Msg(strLine);
 	}
 }

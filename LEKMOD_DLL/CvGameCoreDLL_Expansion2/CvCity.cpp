@@ -18387,7 +18387,7 @@ void CvCity::doDecay()
 			{
 				m_pCityBuildings->ChangeBuildingProductionTime(((BuildingTypes)iI), 1);
 
-				if(isHuman())
+				if(GET_PLAYER(getOwner()).LaiUsesHumanRules())
 				{
 					if(m_pCityBuildings->GetBuildingProductionTime((BuildingTypes)iI) > iBuildingProductionDecayTime)
 					{
@@ -18418,7 +18418,7 @@ void CvCity::doDecay()
 				{
 					changeUnitProductionTime(eUnit, 1);
 
-					if(isHuman())
+					if(GET_PLAYER(getOwner()).LaiUsesHumanRules())
 					{
 						if(getUnitProductionTime(eUnit) > iUnitProductionDecayTime)
 						{

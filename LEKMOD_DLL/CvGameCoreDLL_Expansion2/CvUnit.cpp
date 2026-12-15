@@ -703,14 +703,14 @@ void CvUnit::initWithNameOffset(int iID, UnitTypes eUnit, int iNameOffset, UnitA
 #endif
 	// free XP from handicap?
 	int iXP = GC.getGame().getHandicapInfo().getAIFreeXP();
-	if (iXP && !kPlayer.isHuman() && /*kPlayer.GetID() < MAX_MAJOR_CIVS &&*/ canAcquirePromotionAny())
+	if (iXP && !kPlayer.LaiUsesHumanRules() && /*kPlayer.GetID() < MAX_MAJOR_CIVS &&*/ canAcquirePromotionAny())
 	{
 		changeExperience(iXP);
 	}
 
 	// bonus xp in combat from handicap?
 	int iXPPercent = GC.getGame().getHandicapInfo().getAIFreeXPPercent();
-	if (iXPPercent && !kPlayer.isHuman() && /*kPlayer.GetID() < MAX_MAJOR_CIVS &&*/ canAcquirePromotionAny())
+	if (iXPPercent && !kPlayer.LaiUsesHumanRules() && /*kPlayer.GetID() < MAX_MAJOR_CIVS &&*/ canAcquirePromotionAny())
 	{
 		changeExperiencePercent(iXPPercent);
 	}
@@ -12977,7 +12977,7 @@ int CvUnit::GetGenericMaxStrengthModifier(const CvUnit* pOtherUnit, const CvPlot
 			CvHandicapInfo& thisGameHandicap = GC.getGame().getHandicapInfo();
 
 			// Human bonus
-			if(isHuman())
+			if(kPlayer.LaiUsesHumanRules())
 			{
 				iTempModifier = thisGameHandicap.getBarbarianCombatModifier();
 				iModifier += iTempModifier;
@@ -13562,7 +13562,7 @@ int CvUnit::GetMaxRangedCombatStrength(const CvUnit* pOtherUnit, const CvCity* p
 			CvHandicapInfo& thisGameHandicap = GC.getGame().getHandicapInfo();
 
 			// Human bonus
-			if (isHuman())
+			if (kPlayer.LaiUsesHumanRules())
 			{
 				iTempModifier = thisGameHandicap.getBarbarianCombatModifier();
 				iModifier += iTempModifier;
@@ -14326,7 +14326,7 @@ int CvUnit::GetGenericMaxStrengthModifier(const CvCombatInfo& kInfo, CvCombatMod
 		{
 			CvHandicapInfo& thisGameHandicap = GC.getGame().getHandicapInfo();
 			iTempModifier = kPlayer.GetBarbarianCombatBonus();
-			iTempModifier += isHuman() ? thisGameHandicap.getBarbarianCombatModifier() : thisGameHandicap.getAIBarbarianCombatModifier();
+			iTempModifier += kPlayer.LaiUsesHumanRules() ? thisGameHandicap.getBarbarianCombatModifier() : thisGameHandicap.getAIBarbarianCombatModifier();
 			if (GC.getGame().isOption(GAMEOPTION_RAGING_BARBARIANS))
 			{
 				iTempModifier += 25;

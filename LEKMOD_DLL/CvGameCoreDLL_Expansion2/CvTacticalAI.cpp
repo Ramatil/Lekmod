@@ -1461,7 +1461,11 @@ void CvTacticalAI::FindTacticalTargets()
 				        !pLoopPlot->IsImprovementPillaged())
 				{
 					ResourceUsageTypes eRUT = (ResourceUsageTypes)-1;
+#ifdef LAI_NO_HIDDEN_RESOURCES
+					ResourceTypes eResource = pLoopPlot->getResourceType(m_pPlayer->getTeam());
+#else
 					ResourceTypes eResource = pLoopPlot->getResourceType();
+#endif
 					if (eResource != NO_RESOURCE)
 					{
 						eRUT = GC.getResourceInfo(eResource)->getResourceUsage();
