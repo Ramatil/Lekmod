@@ -3907,7 +3907,7 @@ void CvTacticalAI::ReviewUnassignedUnits()
 
 #ifdef LAI_SETTLER_SAFETY
 /// LAI: Do the careful moves below apply to this unit?
-bool CvTacticalAI::LaiIsLoneSettler(UnitHandle pSettler) const
+bool CvTacticalAI::LaiIsCarefulSettler(UnitHandle pSettler) const
 {
 	return pSettler && !pSettler->IsCombatUnit() && pSettler->AI_getUnitAIType() == UNITAI_SETTLE && GC.getGame().LaiUsesNewAI(m_pPlayer->GetID());
 }
@@ -3981,7 +3981,7 @@ CvPlot* CvTacticalAI::LaiFindSafePlotTowards(UnitHandle pSettler, CvPlot* pTowar
 bool CvTacticalAI::LaiMoveLoneSettlerCarefully(UnitHandle pSettler, CvPlot* pEndTurnPlot, CvAIEscortedOperation* pOperation)
 {
 	CvPlot* pTarget = pOperation->GetTargetPlot();
-	if(!pEndTurnPlot || !pTarget || !LaiIsLoneSettler(pSettler))
+	if(!pEndTurnPlot || !pTarget || !LaiIsCarefulSettler(pSettler))
 	{
 		return false;
 	}
@@ -4028,7 +4028,7 @@ bool CvTacticalAI::LaiMoveLoneSettlerCarefully(UnitHandle pSettler, CvPlot* pEnd
 /// LAI: A settler that has nowhere to go now (no escort yet, or no path) goes home instead of standing in the open. Returns true if it moved.
 bool CvTacticalAI::LaiMoveWaitingSettler(UnitHandle pSettler)
 {
-	if(!LaiIsLoneSettler(pSettler) || pSettler->TurnProcessed() || !pSettler->canMove())
+	if(!LaiIsCarefulSettler(pSettler) || pSettler->TurnProcessed() || !pSettler->canMove())
 	{
 		return false;
 	}
@@ -4079,6 +4079,129 @@ bool CvTacticalAI::LaiMoveWaitingSettler(UnitHandle pSettler)
 	{
 		CvString strLogString;
 		strLogString.Format("LAI waiting settler goes home, From X: %d, Y: %d, To X: %d, Y: %d", pHere->getX(), pHere->getY(), pBestPlot->getX(), pBestPlot->getY());
+		LogTacticalMessage(strLogString);
+	}
+	return true;
+}
+/// LAI: Settler and escort got separated: the settler waits where it is safe and the escort comes to it. Returns false if they are together.
+bool CvTacticalAI::LaiRegroupSettlerAndEscort(UnitHandle pSettler, UnitHandle pEscort)
+{
+	if(!pEscort || !LaiIsCarefulSettler(pSettler) || pSettler->plot() == pEscort->plot())
+	{
+		return false;
+	}
+
+	CvPlot* pWaitPlot = pSettler->plot();
+	if(m_pPlayer->LaiCanVisibleEnemyReach(pWaitPlot))
+	{
+		CvPlot* pSafePlot = LaiFindSafePlotTowards(pSettler, pEscort->plot());
+		if(pSafePlot)
+		{
+			pWaitPlot = pSafePlot;
+		}
+	}
+
+	ExecuteMoveToPlot(pSettler, pWaitPlot);
+	ExecuteMoveToPlot(pEscort, pWaitPlot);
+	if(GC.getLogging() && GC.getAILogging())
+	{
+		CvString strLogString;
+		strLogString.Format("LAI settler waits for its escort, Settler X: %d, Y: %d, Escort X: %d, Y: %d", pSettler->getX(), pSettler->getY(), pEscort->getX(), pEscort->getY());
+		LogTacticalMessage(strLogString);
+	}
+	return true;
+}
+
+/// LAI: Settler and escort end every turn on the same tile. The escort goes first, because it may see an enemy on the way and stop early.
+/// (Stock moves both along the settler's path, so once the escort is held up it stays 2 to 4 tiles behind.) Returns true if the move for this turn is done.
+bool CvTacticalAI::LaiMoveEscortedSettler(UnitHandle pSettler, UnitHandle pEscort, CvPlot* pSettlerMove, CvAIEscortedOperation* pOperation, CvArmyAI* pArmy)
+{
+	CvPlot* pTarget = pOperation->GetTargetPlot();
+	if(!pEscort || !pSettlerMove || !pTarget || !LaiIsCarefulSettler(pSettler))
+	{
+		return false;
+	}
+
+	const PlayerTypes ePlayer = m_pPlayer->GetID();
+	CvPlot* pHere = pSettler->plot();
+	CvPlot* pMeetingPlot = NULL;
+
+	// Along the settler's path if the escort can follow, otherwise along the escort's path
+	if(TurnsToReachTarget(pEscort, pSettlerMove) <= 1)
+	{
+		pMeetingPlot = pSettlerMove;
+	}
+	else if(pEscort->GeneratePath(pTarget, 0, false /*bReuse*/))
+	{
+		CvPlot* pEscortMove = pEscort->GetPathEndTurnPlot();
+		if(pEscortMove && TurnsToReachTarget(pSettler, pEscortMove) <= 1)
+		{
+			pMeetingPlot = pEscortMove;
+		}
+	}
+
+	// Is one of our own units in the way?
+	if(!pMeetingPlot)
+	{
+		CvTacticalAnalysisCell* pCell = GC.getGame().GetTacticalAnalysisMap()->GetCell(pSettlerMove->GetPlotIndex());
+		UnitHandle pBlockingUnit = pSettlerMove->getBestDefender(ePlayer);
+		if(pBlockingUnit && pBlockingUnit->getOwner() == ePlayer && pBlockingUnit->GetID() != pEscort->GetID() && !pCell->IsFriendlyTurnEndTile() && ExecuteMoveOfBlockingUnit(pBlockingUnit))
+		{
+			if(TurnsToReachTarget(pEscort, pSettlerMove) <= 1)
+			{
+				pMeetingPlot = pSettlerMove;
+			}
+		}
+	}
+
+	if(!pMeetingPlot)
+	{
+		if(!LaiRegroupSettlerAndEscort(pSettler, pEscort))
+		{
+			// Together, but there is no way on for the escort
+			pOperation->RetargetCivilian(pSettler.pointer(), pArmy);
+			pSettler->finishMoves();
+			pEscort->finishMoves();
+			if(GC.getLogging() && GC.getAILogging())
+			{
+				CvString strLogString;
+				strLogString.Format("LAI retargeting settler, no way on for the escort, X: %d, Y: %d", pHere->getX(), pHere->getY());
+				LogTacticalMessage(strLogString);
+			}
+		}
+		return true;
+	}
+
+	const int iEscortID = pEscort->GetID();
+	ExecuteMoveToPlot(pEscort, pMeetingPlot);
+
+	// Ruins can turn the escort into another unit, so ask for it again
+	CvPlot* pEscortPlot = pMeetingPlot;
+	CvUnit* pEscortNow = m_pPlayer->getUnit(iEscortID);
+	if(pEscortNow && !pEscortNow->isDelayedDeath())
+	{
+		pEscortPlot = pEscortNow->plot();
+	}
+	else if(pMeetingPlot->getNumDefenders(ePlayer) == 0)
+	{
+		pEscortPlot = pHere;
+	}
+
+	if(pEscortPlot != pHere && TurnsToReachTarget(pSettler, pEscortPlot) > 1)
+	{
+		// The escort stopped where the settler can't follow this turn
+		CvPlot* pSafePlot = LaiFindSafePlotTowards(pSettler, pEscortPlot);
+		ExecuteMoveToPlot(pSettler, pSafePlot ? pSafePlot : pHere);
+	}
+	else
+	{
+		ExecuteMoveToPlot(pSettler, pEscortPlot, pEscortPlot == pTarget);
+	}
+
+	if(GC.getLogging() && GC.getAILogging())
+	{
+		CvString strLogString;
+		strLogString.Format("LAI settler with escort, Settler X: %d, Y: %d, Escort X: %d, Y: %d, %s", pSettler->getX(), pSettler->getY(), pEscortPlot->getX(), pEscortPlot->getY(), pSettler->plot() == pEscortPlot ? "together" : "apart");
 		LogTacticalMessage(strLogString);
 	}
 	return true;
@@ -4239,6 +4362,11 @@ void CvTacticalAI::PlotSingleHexOperationMoves(CvAIEscortedOperation* pOperation
 				{
 					LaiMoveWaitingSettler(pCivilian);
 				}
+				else
+				{
+					LaiRegroupSettlerAndEscort(pCivilian, m_pPlayer->getUnit(pThisArmy->GetNextUnitID()));
+					pThisArmy->GetFirstUnitID();	// GetNextUnitID below must give the escort again
+				}
 #endif
 				pCivilian->finishMoves();
 				pEscort = m_pPlayer->getUnit(pThisArmy->GetNextUnitID());
@@ -4281,6 +4409,12 @@ void CvTacticalAI::PlotSingleHexOperationMoves(CvAIEscortedOperation* pOperation
 				{
 					pEscort = m_pPlayer->getUnit(pThisArmy->GetNextUnitID());
 
+#ifdef LAI_SETTLER_SAFETY
+					if(LaiMoveEscortedSettler(pCivilian, pEscort, pCivilianMove, pOperation, pThisArmy))
+					{
+						return;
+					}
+#endif
 					// See if escort can move to the same location in one turn
 					if(TurnsToReachTarget(pEscort, pCivilianMove) <= 1)
 					{
