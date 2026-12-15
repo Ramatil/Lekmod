@@ -1558,6 +1558,9 @@ Diversify Spain and Australia's NW Discovery bonus
 
 // AI majors: settlers on land get an escort if one is near, lone settlers pick sites and night stops that no visible enemy can reach, and settlers that can fight (Pioneer) travel alone and stay out of battles
 #define LAI_SETTLER_SAFETY
+
+// AI majors: workers run to a city, a guarded tile or a tile no visible enemy can reach, don't stop for the night where a visible enemy can take them, and go home when there is nothing to do
+#define LAI_WORKER_SAFETY
 #endif
 
 // From VMC DLL

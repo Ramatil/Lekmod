@@ -30912,7 +30912,7 @@ int CvPlayer::GetBestSettleAreas(int iMinScore, int& iFirstArea, int& iSecondAre
 	return iNumFound;
 }
 
-#ifdef LAI_SETTLER_SAFETY
+#if defined(LAI_SETTLER_SAFETY) || defined(LAI_WORKER_SAFETY)
 //	--------------------------------------------------------------------------------
 /// LAI: Could an enemy unit that we can see now get to this plot on its next turn? A civilian alone there would be taken.
 /// Deliberately simple and careful: distance against movement, whatever the terrain in between.
@@ -30991,7 +30991,49 @@ bool CvPlayer::LaiIsCampNear(const CvPlot* pPlot, int iRange) const
 
 	return false;
 }
+#endif
 
+#ifdef LAI_WORKER_SAFETY
+//	--------------------------------------------------------------------------------
+/// LAI: Do our careful worker moves apply to this unit?
+bool CvPlayer::LaiIsCarefulWorker(const CvUnit* pUnit) const
+{
+	return pUnit && !isHuman() && !isMinorCiv() && !isBarbarian() && pUnit->AI_getUnitAIType() == UNITAI_WORKER
+		&& !pUnit->IsCombatUnit() && pUnit->getDomainType() == DOMAIN_LAND && GC.getGame().LaiUsesNewAI(GetID());
+}
+
+//	--------------------------------------------------------------------------------
+/// LAI: Could an enemy in sight take a civilian of ours on this plot? Not in our cities, and not next to a defender that stays there this turn.
+bool CvPlayer::LaiCouldCivilianBeTaken(const CvPlot* pPlot, int iExtraRange) const
+{
+	if(!pPlot || (pPlot->isCity() && pPlot->getOwner() == GetID()))
+	{
+		return false;
+	}
+
+	const int iNumUnits = (int)pPlot->getNumUnits();
+	for(int iUnit = 0; iUnit < iNumUnits; iUnit++)
+	{
+		const CvUnit* pLoopUnit = pPlot->getUnitByIndex(iUnit);
+		if(pLoopUnit && pLoopUnit->getOwner() == GetID() && !pLoopUnit->isDelayedDeath() && pLoopUnit->IsCombatUnit()
+			&& (pLoopUnit->isWaiting() || !pLoopUnit->canMove()))
+		{
+			return false;
+		}
+	}
+
+	return LaiCanVisibleEnemyReach(pPlot, iExtraRange);
+}
+
+//	--------------------------------------------------------------------------------
+/// LAI: Should a worker not end its turn here: an enemy in sight could take it, or it is outside our borders next to a barbarian camp?
+bool CvPlayer::LaiIsBadNightStopForWorker(const CvPlot* pPlot) const
+{
+	return LaiCouldCivilianBeTaken(pPlot) || (pPlot && pPlot->getOwner() != GetID() && LaiIsCampNear(pPlot, 2));
+}
+#endif
+
+#ifdef LAI_SETTLER_SAFETY
 //	--------------------------------------------------------------------------------
 /// LAI: Is this a bad place for a settler without an escort: an enemy in sight that could be there in about a turn, or a barbarian camp next door?
 bool CvPlayer::LaiIsSiteRiskyForLoneSettler(const CvPlot* pPlot) const

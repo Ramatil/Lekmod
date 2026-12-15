@@ -1647,6 +1647,19 @@ void CvUnit::kill(bool bDelay, PlayerTypes ePlayer /*= NO_PLAYER*/)
 	if(!isDelayedDeath() && (ePlayer != NO_PLAYER || getCapturingPlayer() != NO_PLAYER || getDamage() >= GetMaxHitPoints()))
 	{
 		GC.getGame().LaiLogScorecardEvent("UNIT_DIED", getOwner(), ePlayer, getUnitInfo().GetType(), (getUnitCombatType() != NO_UNITCOMBAT) ? "COMBAT" : "CIVILIAN", getDamage(), (int)getCapturingPlayer());
+
+		// Which civilian, and where (LAI_Workers.csv has the same unit numbers)
+		if(getUnitCombatType() == NO_UNITCOMBAT && GC.getLogging() && GC.getAILogging())
+		{
+			FILogFile* pLaiLog = LOGFILEMGR.GetLog("LAI_CivilianLosses.csv", FILogFile::kDontTimeStamp);
+			if(pLaiLog != NULL)
+			{
+				// Turn, owner, unit type, unit number, X, Y, taken by
+				CvString strLaiLine;
+				strLaiLine.Format("%d,%d,%s,%d,%d,%d,%d", GC.getGame().getGameTurn(), (int)getOwner(), getUnitInfo().GetType(), GetID(), getX(), getY(), (int)((ePlayer != NO_PLAYER) ? ePlayer : getCapturingPlayer()));
+				pLaiLog->Msg(strLaiLine);
+			}
+		}
 	}
 #endif
 

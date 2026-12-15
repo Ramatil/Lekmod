@@ -1728,10 +1728,17 @@ public:
 #else
 	CvPlot* GetBestSettlePlot(CvUnit* pUnit, bool bEscorted, int iArea = -1) const;
 #endif
-#ifdef LAI_SETTLER_SAFETY
+#if defined(LAI_SETTLER_SAFETY) || defined(LAI_WORKER_SAFETY)
 	bool LaiCanVisibleEnemyReach(const CvPlot* pPlot, int iExtraRange = 0) const;
 	bool LaiIsCampNear(const CvPlot* pPlot, int iRange) const;
+#endif
+#ifdef LAI_SETTLER_SAFETY
 	bool LaiIsSiteRiskyForLoneSettler(const CvPlot* pPlot) const;
+#endif
+#ifdef LAI_WORKER_SAFETY
+	bool LaiIsCarefulWorker(const CvUnit* pUnit) const;
+	bool LaiCouldCivilianBeTaken(const CvPlot* pPlot, int iExtraRange = 0) const;
+	bool LaiIsBadNightStopForWorker(const CvPlot* pPlot) const;
 #endif
 
 	// New Victory Stuff

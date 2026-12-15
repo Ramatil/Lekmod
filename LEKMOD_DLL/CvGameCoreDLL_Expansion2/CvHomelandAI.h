@@ -25,6 +25,10 @@ enum AIHomelandTargetType
 	AI_HOMELAND_TARGET_ANTIQUITY_SITE,
 };
 
+#ifdef LAI_WORKER_SAFETY
+struct BuilderDirective;
+#endif
+
 // Object stored in the list of move priorities (m_MovePriorityList)
 class CvHomelandMove
 {
@@ -298,6 +302,14 @@ private:
 	CvPlot* FindPatrolTarget(CvUnit* pUnit);
 	bool GetBestUnitToReachTarget(CvPlot* pTarget, int iMaxTurns);
 	bool MoveCivilianToSafety(CvUnit* pUnit, bool bIgnoreUnits = false);
+#ifdef LAI_WORKER_SAFETY
+	CvPlot* LaiFindWorkerRefuge(CvUnit* pUnit);
+	bool LaiMoveWorkerToRefuge(CvUnit* pUnit);
+	int LaiFindSafeDirective(CvUnit* pUnit, const BuilderDirective* paDirectives, int iNumDirectives) const;
+#ifdef LAI_LOG_SCORECARD
+	void LaiLogWorkers() const;
+#endif
+#endif
 	bool MoveToEmptySpaceNearTarget(CvUnit* pUnit, CvPlot* pTarget, bool bLand=true);
 	CvCity* ChooseBestFreeWonderCity(BuildingTypes eWonder, UnitHandle pEngineer);
 	CvPlot* FindArchaeologistTarget(CvUnit *pUnit);

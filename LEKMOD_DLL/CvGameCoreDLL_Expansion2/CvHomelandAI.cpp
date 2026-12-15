@@ -163,6 +163,10 @@ void CvHomelandAI::Update()
 
 		// Loop through each move assigning units when available
 		AssignHomelandMoves();
+
+#if defined(LAI_WORKER_SAFETY) && defined(LAI_LOG_SCORECARD)
+		LaiLogWorkers();
+#endif
 	}
 }
 
@@ -1178,6 +1182,14 @@ void CvHomelandAI::PlotMovesToSafety()
 		UnitHandle pUnit = m_pPlayer->getUnit(*it);
 		if(pUnit)
 		{
+#ifdef LAI_WORKER_SAFETY
+			// Careful workers decide for themselves in PlotWorkerMoves, with a better idea of where they are safe
+			if(m_pPlayer->LaiIsCarefulWorker(pUnit.pointer()))
+			{
+				continue;
+			}
+#endif
+
 			// Danger value of plot must be greater than 0
 			CvPlot* pPlot = pUnit->plot();
 
@@ -2902,7 +2914,19 @@ void CvHomelandAI::ExecuteWorkerMoves()
 
 			AI_PERF_FORMAT("Homeland-ExecuteWorkerMoves-perf.csv", ("ExecuteWorkerMoves, Turn %03d, %s, Unit %d, at x=%d, y=%d", GC.getGame().getElapsedGameTurns(), m_pPlayer->getCivilizationShortDescription(), pUnit->GetID(), pUnit->getX(), pUnit->getY()) );
 
+#ifdef LAI_WORKER_SAFETY
+			const bool bLaiCareful = m_pPlayer->LaiIsCarefulWorker(pUnit.pointer());
+			const bool bLaiAtRisk = bLaiCareful && m_pPlayer->LaiCouldCivilianBeTaken(pPlot);
+			if(bLaiAtRisk && LaiMoveWorkerToRefuge(pUnit.pointer()))
+			{
+				continue;
+			}
+
+			// No refuge: run to the least dangerous tile, as before
+			if(pPlot && (bLaiCareful ? bLaiAtRisk : (m_pPlayer->IsPlotUnderImmediateThreat(*pPlot) && !pPlot->getBestDefender(m_pPlayer->GetID()))))
+#else
 			if(pPlot && m_pPlayer->IsPlotUnderImmediateThreat(*pPlot) && !pPlot->getBestDefender(m_pPlayer->GetID()))
+#endif
 			{
 				if(MoveCivilianToSafety(pUnit.pointer()))
 				{
@@ -2944,6 +2968,14 @@ void CvHomelandAI::ExecuteWorkerMoves()
 			{
 				continue;
 			}
+
+#ifdef LAI_WORKER_SAFETY
+			// Nothing to do (or nothing that is safe): go home
+			if(bLaiCareful && LaiMoveWorkerToRefuge(pUnit.pointer()))
+			{
+				continue;
+			}
+#endif
 
 			// if there's nothing else to do, move to the safest spot nearby
 			if(MoveCivilianToSafety(pUnit.pointer(), true /*bIgnoreUnits*/))
@@ -5130,6 +5162,221 @@ bool CvHomelandAI::MoveCivilianToSafety(CvUnit* pUnit, bool bIgnoreUnits)
 	return false;
 }
 
+#ifdef LAI_WORKER_SAFETY
+/// LAI: The best tile to run to that the worker gets to this turn: our nearest city, then a tile with a defender that stays there,
+/// then a tile that no enemy in sight can reach, as close to home as possible. Can be the tile it stands on. NULL if there is none.
+CvPlot* CvHomelandAI::LaiFindWorkerRefuge(CvUnit* pUnit)
+{
+	const PlayerTypes ePlayer = m_pPlayer->GetID();
+	const TeamTypes eTeam = m_pPlayer->getTeam();
+	const int iRange = pUnit->SearchRange(1);
+	CvPlot* pBestPlot = NULL;
+	int iBestScore = 0;
+
+	for(int iDX = -iRange; iDX <= iRange; iDX++)
+	{
+		for(int iDY = -iRange; iDY <= iRange; iDY++)
+		{
+			CvPlot* pLoopPlot = plotXYWithRangeCheck(pUnit->getX(), pUnit->getY(), iDX, iDY, iRange);
+			if(!pLoopPlot || !pLoopPlot->isRevealed(eTeam) || pLoopPlot->isVisibleEnemyUnit(pUnit))
+			{
+				continue;
+			}
+
+			const bool bHere = pUnit->atPlot(*pLoopPlot);
+			const bool bOurCity = pLoopPlot->isCity() && pLoopPlot->getOwner() == ePlayer;
+			if(!bHere && !bOurCity && (pLoopPlot->isWater() || !pUnit->PlotValid(pLoopPlot)))
+			{
+				continue;
+			}
+
+			int iScore = -plotDistance(pUnit->getX(), pUnit->getY(), pLoopPlot->getX(), pLoopPlot->getY());
+			if(bOurCity)
+			{
+				iScore += 10000;
+			}
+			else if(m_pPlayer->LaiCouldCivilianBeTaken(pLoopPlot))
+			{
+				continue;
+			}
+			else
+			{
+				// Out of reach or guarded. Barbarians that we don't see yet come out of camps.
+				const CvCity* pHome = m_pPlayer->GetClosestFriendlyCity(*pLoopPlot, 30);
+				iScore += 5000 - 20 * (pHome ? plotDistance(pLoopPlot->getX(), pLoopPlot->getY(), pHome->getX(), pHome->getY()) : 30);
+				if(m_pPlayer->LaiCanVisibleEnemyReach(pLoopPlot))
+				{
+					// Only the defender keeps the enemy away
+					iScore -= 50;
+				}
+				if(pLoopPlot->getOwner() == ePlayer)
+				{
+					iScore += 30;
+				}
+				else if(m_pPlayer->LaiIsCampNear(pLoopPlot, 2))
+				{
+					iScore -= 300;
+				}
+			}
+
+			if(pBestPlot != NULL && iScore <= iBestScore)
+			{
+				continue;
+			}
+
+			if(!bHere)
+			{
+				int iTurns = 0;
+				if(!pUnit->GeneratePath(pLoopPlot, MOVE_UNITS_IGNORE_DANGER, false /*bReuse*/, &iTurns) || iTurns > 1)
+				{
+					continue;
+				}
+			}
+
+			iBestScore = iScore;
+			pBestPlot = pLoopPlot;
+		}
+	}
+
+	return pBestPlot;
+}
+
+/// LAI: Sends a worker to its refuge and ends its turn. False if there is none.
+bool CvHomelandAI::LaiMoveWorkerToRefuge(CvUnit* pUnit)
+{
+	CvPlot* pRefuge = LaiFindWorkerRefuge(pUnit);
+	if(pRefuge == NULL)
+	{
+		return false;
+	}
+
+	const int iUnitID = pUnit->GetID();
+	if(pUnit->atPlot(*pRefuge))
+	{
+		pUnit->PushMission(CvTypes::getMISSION_SKIP());
+	}
+	else
+	{
+		if(GC.getLogging() && GC.getAILogging())
+		{
+			CvString strLogString;
+			strLogString.Format("LAI worker (%d) going to refuge, X: %d, Y: %d, from X: %d, Y: %d", iUnitID, pRefuge->getX(), pRefuge->getY(), pUnit->getX(), pUnit->getY());
+			LogHomelandMessage(strLogString);
+		}
+		pUnit->PushMission(CvTypes::getMISSION_MOVE_TO(), pRefuge->getX(), pRefuge->getY(), MOVE_UNITS_IGNORE_DANGER);
+	}
+	pUnit->finishMoves();
+	UnitProcessed(iUnitID);
+	return true;
+}
+
+/// LAI: The first (best) of these jobs that the worker can start on without ending this turn where an enemy in sight can take it. -1 if there is none.
+int CvHomelandAI::LaiFindSafeDirective(CvUnit* pUnit, const BuilderDirective* paDirectives, int iNumDirectives) const
+{
+	for(int iI = 0; iI < iNumDirectives; iI++)
+	{
+		if(paDirectives[iI].m_eDirective == BuilderDirective::NUM_DIRECTIVES)
+		{
+			break;
+		}
+
+		const CvPlot* pTarget = GC.getMap().plot(paDirectives[iI].m_sX, paDirectives[iI].m_sY);
+		if(pTarget == NULL)
+		{
+			continue;
+		}
+
+		if(pUnit->atPlot(*pTarget))
+		{
+			return iI;
+		}
+
+		if(pUnit->GeneratePath(pTarget))
+		{
+			const CvPlot* pStop = pUnit->GetPathEndTurnPlot();
+			if(pStop != NULL && !m_pPlayer->LaiIsBadNightStopForWorker(pStop))
+			{
+				return iI;
+			}
+		}
+	}
+
+	return -1;
+}
+
+#ifdef LAI_LOG_SCORECARD
+/// LAI: One row per worker after the AI has moved it, to find out why workers are lost. Logging only: changes nothing, and what
+/// the player can't see (last column) goes nowhere but into the file.
+void CvHomelandAI::LaiLogWorkers() const
+{
+	if(!(GC.getLogging() && GC.getAILogging()) || m_pPlayer->isMinorCiv() || m_pPlayer->isBarbarian())
+	{
+		return;
+	}
+
+	FILogFile* pLog = LOGFILEMGR.GetLog("LAI_Workers.csv", FILogFile::kDontTimeStamp);
+	if(pLog == NULL)
+	{
+		return;
+	}
+
+	static bool s_bLaiWorkersHeaderWritten = false;
+	if(!s_bLaiWorkersHeaderWritten)
+	{
+		pLog->Msg("Turn,Player,NewAI,Unit,X,Y,Owner,City,Defender,Danger,EnemyCanReach,Build,HomeDistance,SeenEnemyDistance,AnyEnemyDistance");
+		s_bLaiWorkersHeaderWritten = true;
+	}
+
+	const TeamTypes eTeam = m_pPlayer->getTeam();
+	int iLoop;
+	for(CvUnit* pUnit = m_pPlayer->firstUnit(&iLoop); pUnit != NULL; pUnit = m_pPlayer->nextUnit(&iLoop))
+	{
+		if(pUnit->isDelayedDeath() || pUnit->IsCombatUnit() || pUnit->AI_getUnitAIType() != UNITAI_WORKER)
+		{
+			continue;
+		}
+
+		int iSeen = 99;
+		int iAny = 99;
+		for(int iOther = 0; iOther < MAX_PLAYERS; iOther++)
+		{
+			CvPlayer& kOther = GET_PLAYER((PlayerTypes)iOther);
+			if(!kOther.isAlive() || !GET_TEAM(eTeam).isAtWar(kOther.getTeam()))
+			{
+				continue;
+			}
+
+			int iOtherLoop;
+			for(const CvUnit* pEnemy = kOther.firstUnit(&iOtherLoop); pEnemy != NULL; pEnemy = kOther.nextUnit(&iOtherLoop))
+			{
+				if(pEnemy->isDelayedDeath() || !pEnemy->IsCombatUnit() || pEnemy->getDomainType() != DOMAIN_LAND)
+				{
+					continue;
+				}
+
+				const int iDistance = plotDistance(pUnit->getX(), pUnit->getY(), pEnemy->getX(), pEnemy->getY());
+				iAny = MIN(iAny, iDistance);
+				if(pEnemy->plot()->isVisible(eTeam) && !pEnemy->isInvisible(eTeam, false))
+				{
+					iSeen = MIN(iSeen, iDistance);
+				}
+			}
+		}
+
+		CvPlot* pPlot = pUnit->plot();
+		const CvCity* pHome = m_pPlayer->GetClosestFriendlyCity(*pPlot, 98);
+		CvString strLine;
+		strLine.Format("%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
+			GC.getGame().getGameTurn(), (int)m_pPlayer->GetID(), GC.getGame().LaiUsesNewAI(m_pPlayer->GetID()) ? 1 : 0, pUnit->GetID(), pUnit->getX(), pUnit->getY(),
+			(int)pPlot->getOwner(), pPlot->isCity() ? 1 : 0, pPlot->getNumDefenders(m_pPlayer->GetID()), m_pPlayer->GetPlotDanger(*pPlot),
+			m_pPlayer->LaiCanVisibleEnemyReach(pPlot) ? 1 : 0, (int)pUnit->getBuildType(),
+			pHome ? plotDistance(pPlot->getX(), pPlot->getY(), pHome->getX(), pHome->getY()) : 99, iSeen, iAny);
+		pLog->Msg(strLine);
+	}
+}
+#endif
+#endif
+
 // Get a trade unit and send it to a city!
 void CvHomelandAI::ExecuteTradeUnitMoves()
 {
@@ -6050,11 +6297,33 @@ void CvHomelandAI::UnitProcessed(int iID)
 
 bool CvHomelandAI::ExecuteWorkerMove(CvUnit* pUnit)
 {
+#ifdef LAI_WORKER_SAFETY
+	// A careful worker looks at several jobs and takes the best one that it can walk to without a dangerous stop
+	const UINT ciDirectiveSize = 8;
+	BuilderDirective aDirective[ ciDirectiveSize ];
+	const bool bLaiCareful = m_pPlayer->LaiIsCarefulWorker(pUnit);
+
+	// evaluator
+	bool bHasDirective = m_pPlayer->GetBuilderTaskingAI()->EvaluateBuilder(pUnit, aDirective, bLaiCareful ? ciDirectiveSize : 1);
+	if(bHasDirective && bLaiCareful)
+	{
+		const int iSafeDirective = LaiFindSafeDirective(pUnit, aDirective, (int)ciDirectiveSize);
+		if(iSafeDirective < 0)
+		{
+			bHasDirective = false;
+		}
+		else if(iSafeDirective > 0)
+		{
+			aDirective[0] = aDirective[iSafeDirective];
+		}
+	}
+#else
 	const UINT ciDirectiveSize = 1;
 	BuilderDirective aDirective[ ciDirectiveSize ];
 
 	// evaluator
 	bool bHasDirective = m_pPlayer->GetBuilderTaskingAI()->EvaluateBuilder(pUnit, aDirective, ciDirectiveSize);
+#endif
 	if(bHasDirective)
 	{
 		switch(aDirective[0].m_eDirective)

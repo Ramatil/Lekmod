@@ -762,7 +762,12 @@ bool CvBuilderTaskingAI::EvaluateBuilder(CvUnit* pUnit, BuilderDirective* paDire
 #elif defined(AUI_WORKER_SHOULD_BUILDER_CONSIDER_PLOT_MAXIMUM_DANGER_BASED_ON_UNIT_STRENGTH)
 	if (pUnit->getBuildType() != NO_BUILD && 
 		((pUnit->IsCombatUnit() && pUnit->GetBaseCombatStrengthConsideringDamage() * AUI_WORKER_SHOULD_BUILDER_CONSIDER_PLOT_MAXIMUM_DANGER_BASED_ON_UNIT_STRENGTH > m_pPlayer->GetPlotDanger(*pUnit->plot())) ||
+#ifdef LAI_WORKER_SAFETY
+		// Careful workers have already checked this tile (CvHomelandAI::ExecuteWorkerMoves)
+		(!pUnit->IsCombatUnit() && (m_pPlayer->LaiIsCarefulWorker(pUnit) || !m_pPlayer->IsPlotUnderImmediateThreat(*pUnit->plot())))))
+#else
 		(!pUnit->IsCombatUnit() && !m_pPlayer->IsPlotUnderImmediateThreat(*pUnit->plot()))))
+#endif
 #else
 	if (pUnit->getBuildType() != NO_BUILD && !m_pPlayer->IsPlotUnderImmediateThreat(*pUnit->plot())))
 #endif
@@ -2551,6 +2556,16 @@ bool CvBuilderTaskingAI::ShouldBuilderConsiderPlot(CvUnit* pUnit, CvPlot* pPlot)
 	}
 #endif
 
+#ifdef LAI_WORKER_SAFETY
+	const bool bLaiCareful = m_pPlayer->LaiIsCarefulWorker(pUnit);
+	if(bLaiCareful && !pUnit->atPlot(*pPlot) && (m_pPlayer->LaiCouldCivilianBeTaken(pPlot, 1) || m_pPlayer->LaiIsBadNightStopForWorker(pPlot)))
+	{
+		return false;
+	}
+
+	// The worker's own tile was checked before it looked for work
+	if(!bLaiCareful || !pUnit->atPlot(*pPlot))
+#endif
 #if defined(AUI_WORKER_SHOULD_BUILDER_CONSIDER_PLOT_MAXIMUM_DANGER_BASED_ON_UNIT_STRENGTH)
 if ((!pUnit->IsCombatUnit() && m_pPlayer->GetPlotDanger(*pPlot) > 0) ||
 	m_pPlayer->GetPlotDanger(*pPlot) > pUnit->GetBaseCombatStrengthConsideringDamage() * AUI_WORKER_SHOULD_BUILDER_CONSIDER_PLOT_MAXIMUM_DANGER_BASED_ON_UNIT_STRENGTH)
