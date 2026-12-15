@@ -3377,7 +3377,7 @@ bool CvAIOperationFoundCity::LaiAddNearbyEscort(CvArmyAI* pArmy, CvUnit* pSettle
 		}
 
 		// Not the garrison of a city with enemies around
-		const CvCity* pCity = pLoopUnit->plot()->getPlotCity();
+		CvCity* pCity = pLoopUnit->plot()->getPlotCity();
 		if(pCity && pCity->getThreatValue() > 0)
 		{
 			continue;
