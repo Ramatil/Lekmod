@@ -3211,8 +3211,8 @@ bool CvAIOperationFoundCity::ArmyInPosition(CvArmyAI* pArmy)
 			{
 				// let's see if the target still makes sense (this is modified from RetargetCivilian)
 #ifdef LAI_SETTLER_SAFETY
-				// "Only safe" means something now, and this settler has its escort
-				CvPlot* pBetterTarget = FindBestTarget(pSettler, !GC.getGame().LaiUsesNewAI(m_eOwner));
+				// Stock leaves out the site of this very mission here, so 64 of 65 settlers went to their second choice as soon as the escort was there
+				CvPlot* pBetterTarget = GC.getGame().LaiUsesNewAI(m_eOwner) ? LaiFindBestSite(pSettler, true) : FindBestTarget(pSettler, true);
 #else
 				CvPlot* pBetterTarget = FindBestTarget(pSettler, true);
 #endif
@@ -3418,10 +3418,22 @@ bool CvAIOperationFoundCity::LaiAddNearbyEscort(CvArmyAI* pArmy, CvUnit* pSettle
 	return true;
 }
 
+/// LAI: The best site for this settler, which may well be the one it has already
+CvPlot* CvAIOperationFoundCity::LaiFindBestSite(CvUnit* pSettler, bool bEscorted)
+{
+	CvPlot* pSite = GET_PLAYER(m_eOwner).GetBestSettlePlot(pSettler, bEscorted, m_iTargetArea, m_iID);
+	if(pSite == NULL && m_iTargetArea != -1)
+	{
+		m_iTargetArea = -1;
+		pSite = GET_PLAYER(m_eOwner).GetBestSettlePlot(pSettler, bEscorted, -1, m_iID);
+	}
+	return pSite;
+}
+
 /// LAI: The best site without known dangers, but only if the settler gets there this turn. NULL if there is none.
 CvPlot* CvAIOperationFoundCity::LaiFindSiteReachedThisTurn(CvUnit* pSettler)
 {
-	CvPlot* pSite = FindBestTarget(pSettler, true);
+	CvPlot* pSite = LaiFindBestSite(pSettler, false);
 	if(!pSite)
 	{
 		return NULL;
@@ -3440,6 +3452,7 @@ CvPlot* CvAIOperationFoundCity::LaiFindSiteReachedThisTurn(CvUnit* pSettler)
 bool CvAIOperationFoundCity::LaiTrainEscortNow(CvUnit* pSettler, bool& bCityInArea)
 {
 	const int iMaxTurns = 10;
+	const int iSettlerAlmostDone = 2;
 	bCityInArea = false;
 
 	CvPlayerAI& kPlayer = GET_PLAYER(m_eOwner);
@@ -3464,12 +3477,12 @@ bool CvAIOperationFoundCity::LaiTrainEscortNow(CvUnit* pSettler, bool& bCityInAr
 			continue;
 		}
 
-		// The next settler is worth more than the escort of this one
+		// Let the city finish its next settler first if that won't take long
 		const UnitTypes eCurrentUnit = pLoopCity->getProductionUnit();
 		if(eCurrentUnit != NO_UNIT)
 		{
 			const CvUnitEntry* pkCurrentUnit = GC.getUnitInfo(eCurrentUnit);
-			if(pkCurrentUnit && pkCurrentUnit->GetDefaultUnitAIType() == UNITAI_SETTLE)
+			if(pkCurrentUnit && pkCurrentUnit->GetDefaultUnitAIType() == UNITAI_SETTLE && pLoopCity->getProductionTurnsLeft() <= iSettlerAlmostDone)
 			{
 				continue;
 			}
@@ -3558,7 +3571,7 @@ void CvAIOperationFoundCity::LaiReviewWaitingSettler()
 			return;
 		}
 
-		pLoneSite = FindBestTarget(pSettler, true);
+		pLoneSite = LaiFindBestSite(pSettler, false);
 	}
 
 	// Alone, to the old target if there is no site without dangers

@@ -25622,7 +25622,12 @@ bool CvPlayer::IsCityAlreadyTargeted(CvCity* pCity, DomainTypes eDomain, int iPe
 
 //	--------------------------------------------------------------------------------
 /// Are we already sending a settler to this plot (or any plot within 2)
+#ifdef LAI_SETTLER_SAFETY
+/// LAI: a mission that looks for a site must be able to leave itself out, or its own site counts as taken (-1: count all missions)
+bool CvPlayer::IsPlotTargetedForCity(CvPlot *pPlot, int iLaiIgnoreOperationID) const
+#else
 bool CvPlayer::IsPlotTargetedForCity(CvPlot *pPlot) const
+#endif
 {
 	CvAIOperation* pOperation;
 	std::map<int , CvAIOperation*>::const_iterator iter;
@@ -25638,6 +25643,12 @@ bool CvPlayer::IsPlotTargetedForCity(CvPlot *pPlot) const
 			case AI_OPERATION_COLONIZE:
 			case AI_OPERATION_QUICK_COLONIZE:
 				{
+#ifdef LAI_SETTLER_SAFETY
+					if (iLaiIgnoreOperationID != -1 && iter->first == iLaiIgnoreOperationID)
+					{
+						break;
+					}
+#endif
 					if (plotDistance(pPlot->getX(), pPlot->getY(), pOperation->GetTargetPlot()->getX(), pOperation->GetTargetPlot()->getY()) <= 2)
 					{
 						return true;
@@ -30991,7 +31002,11 @@ bool CvPlayer::LaiIsSiteRiskyForLoneSettler(const CvPlot* pPlot) const
 
 //	--------------------------------------------------------------------------------
 /// Find the best spot in the entire world for this unit to settle
+#ifdef LAI_SETTLER_SAFETY
+CvPlot* CvPlayer::GetBestSettlePlot(CvUnit* pUnit, bool bEscorted, int iArea, int iLaiIgnoreOperationID) const
+#else
 CvPlot* CvPlayer::GetBestSettlePlot(CvUnit* pUnit, bool bEscorted, int iArea) const
+#endif
 {
 	if(!pUnit)
 		return NULL;
@@ -31068,7 +31083,11 @@ CvPlot* CvPlayer::GetBestSettlePlot(CvUnit* pUnit, bool bEscorted, int iArea) co
 			continue;
 		}
 
+#ifdef LAI_SETTLER_SAFETY
+		if (IsPlotTargetedForCity(pPlot, iLaiIgnoreOperationID))
+#else
 		if (IsPlotTargetedForCity(pPlot))
+#endif
 		{
 			continue;
 		}

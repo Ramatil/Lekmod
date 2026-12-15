@@ -872,6 +872,7 @@ private:
 	void PlotSingleHexOperationMoves(CvAIEscortedOperation* pOperation);
 #ifdef LAI_SETTLER_SAFETY
 	bool LaiIsCarefulSettler(UnitHandle pSettler) const;
+	bool LaiCanFollowEscortTo(UnitHandle pSettler, CvPlot* pPlot) const;
 	CvPlot* LaiFindSafePlotTowards(UnitHandle pSettler, CvPlot* pTowards);
 	bool LaiMoveLoneSettlerCarefully(UnitHandle pSettler, CvPlot* pEndTurnPlot, CvAIEscortedOperation* pOperation);
 	bool LaiMoveWaitingSettler(UnitHandle pSettler);

@@ -1614,7 +1614,11 @@ public:
 	bool haveAIOperationOfType(int iOperationType, int* piID=NULL, PlayerTypes eTargetPlayer = NO_PLAYER, CvPlot* pTargetPlot=NULL);
 	int numOperationsOfType(int iOperationType);
 	bool IsCityAlreadyTargeted(CvCity* pCity, DomainTypes eDomain=NO_DOMAIN, int iPercentToTarget=100, int iIgnoreOperationID=-1) const;
+#ifdef LAI_SETTLER_SAFETY
+	bool IsPlotTargetedForCity(CvPlot *pPlot, int iLaiIgnoreOperationID = -1) const;
+#else
 	bool IsPlotTargetedForCity(CvPlot *pPlot) const;
+#endif
 	void GatherPerTurnReplayStats(int iGameTurn);
 	unsigned int getNumReplayDataSets() const;
 	const char* getReplayDataSetName(unsigned int uiDataSet) const;
@@ -1719,7 +1723,11 @@ public:
 	void ChangeTurnsSinceSettledLastCity(int iChange);
 
 	int GetBestSettleAreas(int iMinScore, int& iFirstArea, int& iSecondArea);
+#ifdef LAI_SETTLER_SAFETY
+	CvPlot* GetBestSettlePlot(CvUnit* pUnit, bool bEscorted, int iArea = -1, int iLaiIgnoreOperationID = -1) const;
+#else
 	CvPlot* GetBestSettlePlot(CvUnit* pUnit, bool bEscorted, int iArea = -1) const;
+#endif
 #ifdef LAI_SETTLER_SAFETY
 	bool LaiCanVisibleEnemyReach(const CvPlot* pPlot, int iExtraRange = 0) const;
 	bool LaiIsCampNear(const CvPlot* pPlot, int iRange) const;

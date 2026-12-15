@@ -4026,6 +4026,7 @@ bool CvTacticalAI::LaiMoveLoneSettlerCarefully(UnitHandle pSettler, CvPlot* pEnd
 }
 
 /// LAI: A settler that has nowhere to go now (no escort yet, or no path) goes home instead of standing in the open. Returns true if it moved.
+/// If it is fine where it is we mark it as done (keeping its moves): otherwise the homeland AI takes it for an idle unit and sends it out of the city on patrol.
 bool CvTacticalAI::LaiMoveWaitingSettler(UnitHandle pSettler)
 {
 	if(!LaiIsCarefulSettler(pSettler) || pSettler->TurnProcessed() || !pSettler->canMove())
@@ -4037,11 +4038,13 @@ bool CvTacticalAI::LaiMoveWaitingSettler(UnitHandle pSettler)
 	CvPlot* pHere = pSettler->plot();
 	if(pHere->isCity() && pHere->getOwner() == ePlayer)
 	{
+		ExecuteMoveToPlot(pSettler, pHere, true /*bSaveMoves*/);
 		return false;
 	}
 
 	if((pHere->getOwner() == ePlayer || pHere->getNumDefenders(ePlayer) > 0) && !m_pPlayer->LaiCanVisibleEnemyReach(pHere, 1))
 	{
+		ExecuteMoveToPlot(pSettler, pHere, true /*bSaveMoves*/);
 		return false;
 	}
 
@@ -4071,6 +4074,7 @@ bool CvTacticalAI::LaiMoveWaitingSettler(UnitHandle pSettler)
 	CvPlot* pBestPlot = LaiFindSafePlotTowards(pSettler, pHome->plot());
 	if(!pBestPlot || pBestPlot == pHere)
 	{
+		ExecuteMoveToPlot(pSettler, pHere, true /*bSaveMoves*/);
 		return false;
 	}
 
@@ -4112,6 +4116,19 @@ bool CvTacticalAI::LaiRegroupSettlerAndEscort(UnitHandle pSettler, UnitHandle pE
 	return true;
 }
 
+/// LAI: Can the settler be on this tile at the end of the turn? Enemies nearby don't matter, the escort will be there too.
+/// (TurnsToReachTarget says no for every tile in danger.)
+bool CvTacticalAI::LaiCanFollowEscortTo(UnitHandle pSettler, CvPlot* pPlot) const
+{
+	if(pPlot == pSettler->plot())
+	{
+		return true;
+	}
+
+	int iTurns = 0;
+	return pSettler->GeneratePath(pPlot, MOVE_UNITS_IGNORE_DANGER, false /*bReuse*/, &iTurns) && iTurns <= 1;
+}
+
 /// LAI: Settler and escort end every turn on the same tile. The escort goes first, because it may see an enemy on the way and stop early.
 /// (Stock moves both along the settler's path, so once the escort is held up it stays 2 to 4 tiles behind.) Returns true if the move for this turn is done.
 bool CvTacticalAI::LaiMoveEscortedSettler(UnitHandle pSettler, UnitHandle pEscort, CvPlot* pSettlerMove, CvAIEscortedOperation* pOperation, CvArmyAI* pArmy)
@@ -4134,7 +4151,7 @@ bool CvTacticalAI::LaiMoveEscortedSettler(UnitHandle pSettler, UnitHandle pEscor
 	else if(pEscort->GeneratePath(pTarget, 0, false /*bReuse*/))
 	{
 		CvPlot* pEscortMove = pEscort->GetPathEndTurnPlot();
-		if(pEscortMove && TurnsToReachTarget(pSettler, pEscortMove) <= 1)
+		if(pEscortMove && LaiCanFollowEscortTo(pSettler, pEscortMove))
 		{
 			pMeetingPlot = pEscortMove;
 		}
@@ -4187,7 +4204,7 @@ bool CvTacticalAI::LaiMoveEscortedSettler(UnitHandle pSettler, UnitHandle pEscor
 		pEscortPlot = pHere;
 	}
 
-	if(pEscortPlot != pHere && TurnsToReachTarget(pSettler, pEscortPlot) > 1)
+	if(!LaiCanFollowEscortTo(pSettler, pEscortPlot))
 	{
 		// The escort stopped where the settler can't follow this turn
 		CvPlot* pSafePlot = LaiFindSafePlotTowards(pSettler, pEscortPlot);
