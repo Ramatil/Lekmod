@@ -306,6 +306,7 @@ private:
 	CvPlot* LaiFindWorkerRefuge(CvUnit* pUnit);
 	bool LaiMoveWorkerToRefuge(CvUnit* pUnit);
 	int LaiFindSafeDirective(CvUnit* pUnit, const BuilderDirective* paDirectives, int iNumDirectives) const;
+	bool LaiWalkWorkerToJob(CvUnit* pUnit, CvPlot* pTarget);
 #ifdef LAI_LOG_SCORECARD
 	void LaiLogWorkers() const;
 #endif

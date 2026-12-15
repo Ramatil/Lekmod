@@ -5190,6 +5190,12 @@ CvPlot* CvHomelandAI::LaiFindWorkerRefuge(CvUnit* pUnit)
 				continue;
 			}
 
+			// Two civilians on one tile (our city just finished one): at the end of the turn the game pushes one of them out to any tile next door
+			if(bHere && pLoopPlot->getNumFriendlyUnitsOfType(pUnit) > GC.getPLOT_UNIT_LIMIT())
+			{
+				continue;
+			}
+
 			int iScore = -plotDistance(pUnit->getX(), pUnit->getY(), pLoopPlot->getX(), pLoopPlot->getY());
 			if(bOurCity)
 			{
@@ -5302,6 +5308,59 @@ int CvHomelandAI::LaiFindSafeDirective(CvUnit* pUnit, const BuilderDirective* pa
 	}
 
 	return -1;
+}
+
+/// LAI: Walks a worker towards its job one tile at a time, looking around after every step, because enemies often come into sight only then.
+/// False if it should not go on: no path any more, or an enemy now in sight could take it where it would stop. It may have moves left to run.
+bool CvHomelandAI::LaiWalkWorkerToJob(CvUnit* pUnit, CvPlot* pTarget)
+{
+	// A worker runs out of moves long before this limit
+	const int iMaxSteps = 10;
+	for(int iStep = 0; iStep < iMaxSteps && pUnit->canMove(); iStep++)
+	{
+		const CvPlot* pHere = pUnit->plot();
+		const CvPlot* pStop = pHere;
+		const bool bArrived = pUnit->atPlot(*pTarget);
+		if(!bArrived)
+		{
+			if(!pUnit->GeneratePath(pTarget))
+			{
+				return false;
+			}
+			pStop = pUnit->GetPathEndTurnPlot();
+		}
+
+		if(pStop != NULL && m_pPlayer->LaiIsBadNightStopForWorker(pStop))
+		{
+			if(iStep > 0 && GC.getLogging() && GC.getAILogging())
+			{
+				CvString strLogString;
+				strLogString.Format("LAI worker (%d) turns back, X: %d, Y: %d, job at X: %d, Y: %d", pUnit->GetID(), pUnit->getX(), pUnit->getY(), pTarget->getX(), pTarget->getY());
+				LogHomelandMessage(strLogString);
+			}
+			return false;
+		}
+
+		if(bArrived)
+		{
+			return true;
+		}
+
+		// The next tile can't be a stop of its own: leave the rest of the walk to the normal move
+		const CvPlot* pNext = pUnit->GetPathFirstPlot();
+		if(pNext == NULL || pNext == pHere || pNext->isWater() || pNext->getNumFriendlyUnitsOfType(pUnit) >= GC.getPLOT_UNIT_LIMIT())
+		{
+			return true;
+		}
+
+		pUnit->PushMission(CvTypes::getMISSION_MOVE_TO(), pNext->getX(), pNext->getY(), 0, false, false, MISSIONAI_BUILD, pTarget);
+		if(pUnit->atPlot(*pHere))
+		{
+			return true;
+		}
+	}
+
+	return true;
 }
 
 #ifdef LAI_LOG_SCORECARD
@@ -6344,6 +6403,14 @@ bool CvHomelandAI::ExecuteWorkerMove(CvUnit* pUnit)
 			else
 			{
 #ifdef AUI_HOMELAND_FIX_EXECUTE_WORKER_MOVE_MOVE_AND_BUILD
+#ifdef LAI_WORKER_SAFETY
+				if(bLaiCareful && pPlot && !LaiWalkWorkerToJob(pUnit, pPlot))
+				{
+					return false;
+				}
+
+				if(!bLaiCareful || !pPlot || !pUnit->atPlot(*pPlot))
+#endif
 				pUnit->PushMission(CvTypes::getMISSION_MOVE_TO(), aDirective[0].m_sX, aDirective[0].m_sY, 0, false, false, MISSIONAI_BUILD, pPlot);
 				if (pUnit->canMove())
 				{
